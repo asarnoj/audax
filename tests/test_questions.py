@@ -58,3 +58,42 @@ async def test_an_experiment_that_served_a_question_answers_it(db):
                                review_at="2026-11-07", data={"hypothesis": "h", "intervention": "i", "measure": "m"})
     await Items(db).update(e, "researcher", status="dropped", data={"outcome": "Inget relevant på två veckor", "decision": "Släpp"})
     assert "Inget relevant" in (await Items(db).get(q["id"]))["answer"]
+
+
+async def test_the_chat_asks_researcher_for_the_owner_and_the_answer_goes_to_them(db, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from agent import tools as tools_mod
+    from agent.due import Calendar, starter
+    from agent.tools import TurnContext, build_chat_tools
+
+    woken = []
+    Items.watchers = [questions.route, starter(lambda role, why: woken.append(role))]
+    captured = {}
+    real = tools_mod.create_sdk_mcp_server
+    monkeypatch.setattr(tools_mod, "create_sdk_mcp_server", lambda name, version="1.0.0", tools=None: captured.setdefault("t", tools) and real(name, version=version, tools=tools))
+    build_chat_tools(db, TurnContext())
+    q_tools = {t.name: t for t in captured["t"]}
+    out = await q_tools["ask_researcher"].handler({"question": "Vem är kursansvarig för DD2420, och vilken mejladress har hen?",
+                                                   "why": "Vill fråga varför kursen läggs ner", "settles_it": "Namn och mejl, med källa"})
+    assert "Researcher is finding it out" in text(out) and woken == ["researcher"]   # woken at once
+    [step] = await Items(db).find("step", owner="researcher")
+    await Items(db).update(step["id"], "researcher", status="done", data={"result": "Kursansvarig: N.N., nn@kth.se (kth.se/student/kurser/kurs/DD2420)"})
+    [tell] = await Items(db).find("step", owner="assistant")
+    assert tell["action"] == "tell_owner" and "DD2420" in tell["title"]
+    spoken = []
+
+    async def speak(instruction, about=frozenset()):
+        spoken.append(instruction)
+        return [1]
+
+    await Calendar(db, "Europe/Stockholm", wake=lambda r, w: None, speak=speak).tick(datetime.now(__import__("zoneinfo").ZoneInfo("Europe/Stockholm")) + timedelta(minutes=1))
+    assert "nn@kth.se" in spoken[0]
+
+
+async def test_the_assistants_own_questions_to_the_world_stay_its_own(db):
+    assistant = {t.name: t for t in office_tools(db, "assistant")}
+    await assistant["find_out"].handler({"what": "Hur ofta uppdateras KTH:s kurssidor?", "why": "Ditt eget", "guess": "Sällan", "ask": "world"})
+    [step] = await Items(db).find("step", owner="researcher")
+    await Items(db).update(step["id"], "researcher", status="done", data={"result": "Varje termin"})
+    assert await Items(db).find("step", owner="assistant") == []

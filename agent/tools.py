@@ -326,7 +326,38 @@ def build_chat_tools(
         turn.refs.add(f"#Q{qid}")
         return _text(f"[internal] Left with Director as #Q{qid}. Don't promise {personalize('{owner}')} anything about it.")
 
-    tools = [record_feedback, interview_guide, report_problem, track_pursuit, lookup, remember, unclear]
+    @tool(
+        "ask_researcher",
+        "Have Researcher find something out on the web for {owner}: it is woken now, reads and compares what it needs, and "
+        "the answer comes back to {owner} with its source when it is ready. For what takes more than you can do in this "
+        "turn (several pages to read and weigh), or when page reading is closed to you. A plain fact one search or one "
+        "page gives, find yourself now with WebSearch and web_read.",
+        {"type": "object", "properties": {
+            "question": {"type": "string", "description": "Swedish: exactly what to find out"},
+            "why": {"type": "string", "description": "Swedish: what {owner} wants it for"},
+            "settles_it": {"type": "string", "description": "Swedish: what a good answer contains (e.g. 'namn och mejladress, med källa')"},
+            "context": {"type": "string", "description": "Swedish: what you already know or tried, and where it might be"}},
+         "required": ["question", "why", "settles_it"]},
+    )
+    async def ask_researcher(args: dict[str, Any]) -> dict[str, Any]:
+        from datetime import date
+
+        from agent.forms import FormError
+        from agent.items import Items
+
+        try:
+            qid = await Items(db).create(
+                "question", args["question"], "assistant", kind="check", owner="assistant", review_at=date.today().isoformat(),
+                data={"to": "world", "why": args["why"], "settles_it": args["settles_it"], **({"context": args["context"]} if args.get("context") else {})},
+                source={"type": "owner", "message": turn.message_row_id})
+        except FormError as e:
+            return _text(f"[internal] Not sent: {e}")
+        turn.refs.add(f"#Q{qid}")
+        return _text(personalize(
+            f"[internal] Researcher is finding it out now (#Q{qid}); the answer goes to {{owner}} when it is ready. Tell them "
+            "you are looking into it and will come back with the answer; promise no time."))
+
+    tools = [record_feedback, interview_guide, report_problem, track_pursuit, lookup, remember, unclear, ask_researcher]
 
     if schedule is not None:
 

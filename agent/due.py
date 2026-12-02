@@ -309,7 +309,7 @@ class Calendar:
                     f"läs vad det blev och säg hur det står till.")
         else:
             body = (f"{what} ({ref(item)}): {item['title']}. Klart när: {item.get('done_when', '')}."
-                    + (f" Det tjänar: {parent['title']}." if parent else ""))
+                    + (f" Det tjänar: {parent['title']}." if parent else "") + _answer(parent))
         await add_candidate(self.db, kind=STEP, title=item["title"], body=body,
                             features={"relevance": "high", "step": item["id"],
                                       "reason": f"Ett steg i en plan, med dagens datum ({ref(item)})."})
@@ -329,7 +329,7 @@ class Calendar:
                            + ", and tell them briefly, in your own words.")
         else:
             instruction = (f"It is time for a step of a plan: {what} now. Step: {item['title']}. Done when: {item.get('done_when', '')}."
-                           + (f" It serves: {parent['title']}." if parent else "")
+                           + (f" It serves: {parent['title']}." if parent else "") + _answer(parent)
                            + " Look it up (read the step and what it serves) if you need the details; write it in your own words, and "
                            "say briefly why it matters to them now.")
         try:
@@ -374,6 +374,13 @@ async def write_now(db: Database, path, now: datetime, text: str | None = None) 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(own + "\n\n" + await dates_text(db, now) + "\n")
 
+
+
+def _answer(parent: dict | None) -> str:
+    """A step that serves an answered question carries the answer, so whoever tells the owner has it at hand."""
+    if parent and parent["form"] == "question" and parent.get("answer"):
+        return f" Svaret: {parent['answer']}"
+    return ""
 
 
 def starter(wake: Callable[[str, str], None]):
