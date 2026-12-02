@@ -57,15 +57,17 @@ async def test_only_gets_to_the_canvas_api_leave():
     assert calls == []   # refused before anything was sent
 
 
-async def test_the_tool_reads_a_path_strips_html_and_isolates_the_turn():
+async def test_the_tool_reads_a_path_strips_html_and_isolates_only_other_students_writing():
+    from agent.canvas import others_write
     from agent.tools import TurnContext
 
     r, _ = reader()
-    turn = TurnContext()
-    servers, names = build_canvas_tools(r, turn)
+    servers, names = build_canvas_tools(r, TurnContext())
     assert names == ["mcp__canvas__canvas"]
     text = await r.api_text("courses/1/assignments/9")
     assert "Lös uppgift 1" in text and "<p>" not in text and "lock_info" not in text
+    assert not others_write("/api/v1/courses/1/assignments") and not others_write("/api/v1/courses")
+    assert others_write("/api/v1/courses/1/discussion_topics/5/entries") and others_write("conversations")
 
 
 async def test_the_dashboard_says_which_courses_are_current():

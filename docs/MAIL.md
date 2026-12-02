@@ -44,7 +44,7 @@ Canvas låter inte en student begränsa en token. Den kan allt du kan, även lä
 - **Director** får i den dagliga genomgången kurserna på din Canvas-startsida, det som ska lämnas in, det som saknas från den senaste månaden och veckans meddelanden från lärarna. Den kan också läsa mer med verktyget `canvas`.
 - **Chatten** läser när du frågar, till exempel om en deadline, en uppgift eller ett betyg.
 
-Meddelanden och diskussioner är skrivna av lärare och andra studenter. Därför isoleras en körning som läst Canvas på samma sätt som en som läst mejl: den når inga nya webbadresser.
+Det andra studenter skriver, som diskussioner, konversationer och kommentarer, är en främlings text. En körning som läst sådant isoleras därför på samma sätt som en som läst mejl: den når inga nya webbadresser. Kurser, uppgifter, betyg och lärarnas meddelanden isolerar inte. Så kan chatten läsa kursens sida på skolans webb efteråt. Den 2 december stängde en isolering av hela Canvas chatten ute från KTH:s kurssidor.
 
 Token dras tillbaka i Canvas under samma inställningar.
 

@@ -952,7 +952,7 @@ def build_mail_tools(reader, turn: TurnContext | None = None) -> tuple[dict[str,
 
 def build_canvas_tools(reader, turn: TurnContext | None = None) -> tuple[dict[str, Any], list[str]]:
     """Read-only Canvas (agent/canvas.py) for the chat and Director. Only GETs leave the Pi; nothing is submitted or changed."""
-    from agent.canvas import DATA_NOTE
+    from agent.canvas import DATA_NOTE, others_write
 
     @tool(
         "canvas",
@@ -974,8 +974,8 @@ def build_canvas_tools(reader, turn: TurnContext | None = None) -> tuple[dict[st
         },
     )
     async def canvas(args: dict[str, Any]) -> dict[str, Any]:
-        if turn is not None:
-            turn.mail_read = True  # written by teachers and other students: isolated like mail
+        if turn is not None and args["action"] == "get" and others_write(args.get("path") or ""):
+            turn.mail_read = True  # other students' writing: isolated like mail (agent/canvas.py)
         try:
             if args["action"] == "overview":
                 return _text(await reader.window())
