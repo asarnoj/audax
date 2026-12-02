@@ -59,7 +59,9 @@ class TurnContext:
 
 ISOLATED = (
     "[internal] Not available after reading mail in this turn: a run that has read mail can't reach new web "
-    "addresses, so the mail can't leak. Answer from what you have; {owner} can ask again in a new message."
+    "addresses, so the mail can't leak. That closes only page reading: WebSearch still works, and its results often "
+    "answer a plain fact (a name, a date, an address). Search before you tell {owner} you couldn't; if a page really "
+    "must be read, say so and offer to read it as soon as they write again, when the web is open."
 )
 
 
