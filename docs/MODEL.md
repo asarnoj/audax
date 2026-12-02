@@ -237,6 +237,13 @@ Att inget hittas är en fråga och inget svar. En efterlysning väcks igen:
 
 Ägaren kan fråga vad Audax letar efter. Chatten säger aldrig "finns inget" efter en sökning.
 
+**Ägaren vet vad det vilar på** (2 dec, `agent/wanted.py`). Den som bett Audax hålla koll litar på det, och en bevakning som tyst inte ser är värre än ingen. Därför:
+- **Kvitto efter utredningen, inget löfte före.** Chatten säger att saken utreds. När den första utredningen är klar får ägaren ett besked: vad Audax förstod, var den bevakar och hur ofta, vad den inte ser eller är osäker på, och vad ägaren bör hålla ögonen på själv.
+- **Blind säg till.** Går ingen av bevakningarna att läsa utreds saken igen direkt. Är den fortfarande blind efter ett dygn, eller två timmar när fönstret är nära, får ägaren veta det och var hen kan kolla själv, och sedan när den ser igen.
+- **En egen påminnelse som reserv.** Finns ett känt datum föreslår beskedet en påminnelse den dagen, så ägaren kollar själv. Den bokas bara om ägaren säger ja.
+
+Beskeden går genom skrivbordet som `watch_report`: det väljer stunden, i dag, men hyllar dem aldrig.
+
 ## Testfallen: hur bra sökningen är
 
 Det som visat sig spela roll samlas av koden som testfall:

@@ -175,3 +175,57 @@ async def test_a_quiet_watch_brings_the_request_back(db, tmp_path):
     await db.execute("INSERT INTO stream_stats (stream, polls) VALUES ('topic-x', 97)")
     up = await s.next_up(NOW)
     assert up[0]["id"] == wid and "inte gett något" in up[1]
+
+
+async def test_the_owner_is_told_how_it_is_watched_once(db, tmp_path, monkeypatch):
+    """An owner trusts "I'll keep an eye on it": the first time it is watched they hear where, how often, what it can't
+    see, and a day to look themselves; a new investigation later doesn't say it again."""
+    async def checked(watch, names, past, client=None):
+        return {"watch": watch["id"], "type": watch["type"], "result": "pass" if watch["type"] == "page" else "fail", "note": "x"}
+
+    monkeypatch.setattr(wanted, "backtest", checked)
+    out = {**INVESTIGATED, "coverage": {
+        "covers": "Arrangörens sida, så den syns samma dag som den öppnar",
+        "gaps": "Instagram bevakas inte; där kan den nämnas först",
+        "check_yourself": {"date": "2026-11-03", "what": "titta på swish.nu/arets-kort"}}}
+    wid = await wanted.create(db, "Swishtävling", "assistant")
+    s = seeker(db, tmp_path, out)
+    assert await s.tick(NOW)
+    [report] = await db.fetchall("SELECT * FROM candidates WHERE kind = 'watch_report'")
+    for said in ("Årets kort (https://swish.example/arets-kort", "hade sett en tidigare omgång", "Instagram bevakas inte",
+                 "Föreslå en påminnelse 2026-11-03", "Boka den bara om ägaren säger ja", "kollas en gång per"):
+        assert said in report["body"], said
+    assert json.loads(report["features"])["wanted"] == wid
+    await Items(db).update(wid, "system", review_at="2026-10-26")   # looked at again
+    assert await s.tick(NOW)
+    assert len(await db.fetchall("SELECT * FROM candidates WHERE kind = 'watch_report'")) == 1
+
+
+async def test_a_blind_watch_is_investigated_again_then_the_owner_is_told_and_told_when_it_sees(db, tmp_path):
+    from datetime import timedelta
+
+    from agent import direction_ops as ops
+
+    sid = "j1-sidan"
+    await ops.add_page(db, sid, "https://example.org/tavling", "x", "event", "page", urgent=True)
+    wid = await wanted.create(db, "en tävling", "assistant")
+    await Items(db).update(wid, "researcher", status="watching", review_at="2027-01-01",
+                           data={"watches": json.dumps([sid]), "investigated_at": "2026-10-26T10:00", "reported": "2026-10-20",
+                                 "channels": json.dumps([{"kind": "organizer", "name": "Arrangören", "url": "https://example.org", "why": "x"}])})
+    s = seeker(db, tmp_path)   # a new investigation finds nothing better (no answer)
+    await routines.pause(db, "stream", sid, "system", "pausad efter 3 fel i rad", health="HTTP 404")
+    await s.tick(NOW)
+    w = await Items(db).get(wid)
+    assert w["blind_since"] == "2026-10-26T19:00"
+    assert "går att läsa" in w["why_now"] and w["investigated_at"] == "2026-10-26T19:00"   # mended first, if it can be
+    assert not await db.fetchall("SELECT * FROM candidates WHERE kind = 'watch_report'")
+    later = NOW + timedelta(hours=25)
+    await s.tick(later)
+    await s.tick(later + timedelta(hours=1))
+    [told] = await db.fetchall("SELECT * FROM candidates WHERE kind = 'watch_report'")
+    assert "kolla själv" in told["body"] and "https://example.org" in told["body"] and "HTTP 404" in told["body"]
+    await Items(db).update((await routines.find(db, "stream", sid))["id"], "researcher", status="active", note="ny adress")
+    await s.tick(later + timedelta(hours=2))
+    rows = await db.fetchall("SELECT * FROM candidates WHERE kind = 'watch_report' ORDER BY id")
+    assert len(rows) == 2 and "fungerar igen" in rows[1]["body"]
+    assert not (await Items(db).get(wid)).get("blind_since")

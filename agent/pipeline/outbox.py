@@ -155,6 +155,8 @@ class Outbox:
                               + (f"\n  unsure (a direct question may settle it): {unsure}" if (unsure := _feature(r, "unsure")) else "")
                               + ("\n  a step of the office's plan, due now: read it and what it serves if you need the details"
                                  if r["kind"] == STEP else "")
+                              + ("\n  about something they asked you to look out for: say plainly what Audax sees and what it "
+                                 "doesn't, so they know what to rely on" if r["kind"] == WATCH_REPORT else "")
                               for r in rows)
             if along:
                 items += "\nDue at the same moment, in the same message:\n" + along
@@ -287,6 +289,7 @@ async def reopen_shelf(db: Database, key: str, note: str) -> int:
 
 
 STEP = "step"   # a step of a plan for the owner, offered to the desk when its date comes (agent/due.py)
+WATCH_REPORT = "watch_report"   # how something the owner asked to be looked out for is watched, or that it can't be (agent/wanted.py)
 
 
 def _feature(row, key: str) -> str:

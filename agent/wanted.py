@@ -14,6 +14,12 @@ back every November, and last year's round was written about in three places a s
 - **No hit is a question, not an answer.** A window that comes near, a watch that stays quiet, and a miss (the owner
   found one themselves) all start a new investigation instead of the same search again.
 
+- **The owner knows what it rests on** (2 Dec: an owner trusts "I'll keep an eye on it", and a watch that quietly
+  can't see is worse than none). When the first investigation is done, the owner gets a report: what Audax understood,
+  where it watches and how often, what it can't see, and a date to look themselves when one is known. When none of
+  its watches can be read, it is investigated again at once; if that doesn't mend it, the owner is told to look
+  themselves, and told again when it works.
+
 The code owns the life cycle, the checks and when it wakes; the role investigates and chooses. The structured parts
 are typed fields (JSON lists in the item's data); only the reasons are prose.
 """
@@ -47,6 +53,8 @@ IN_WINDOW_EVERY = timedelta(days=3)     # inside the window: the organiser's own
 WINDOW_PACE = 120                       # minutes between checks of the watches inside the window
 QUIET_POLLS = 60                        # a watch checked this often without bringing anything is quiet
 QUIET_AFTER = timedelta(days=7)         # and only once the last investigation is this old
+BLIND_TELL = timedelta(hours=24)        # none of its watches can be read: the owner is told after this, if not fixed
+BLIND_TELL_IN_WINDOW = timedelta(hours=2)   # or after this, when its window is near or open
 
 INVESTIGATION = {
     "type": "object",
@@ -100,11 +108,23 @@ INVESTIGATION = {
                          "examples": {"type": "array", "items": {"type": "string"},
                                       "description": "Swedish: two or three concrete candidates the owner can point at ('menar du den här?')"}},
                      "required": ["text", "guess", "examples"]},
+        "coverage": {"type": "object", "description": "Honestly, for the owner: what the watches will and won't see",
+                     "properties": {
+                         "covers": {"type": "string", "description": "Swedish: what the watches will catch, and how soon"},
+                         "gaps": {"type": "string", "description": "Swedish: what they can't see or you are unsure of (a page that "
+                                  "couldn't be read, a channel not watched, a guess about the name), and what the owner had better "
+                                  "keep an eye on themselves; 'inget särskilt' only when that is true"},
+                         "check_yourself": {"type": ["object", "null"], "description": "A known date when the owner would do well "
+                                            "to look themselves (a window opening, a release, a deadline), else null",
+                                            "properties": {"date": {"type": "string", "description": "YYYY-MM-DD"},
+                                                           "what": {"type": "string", "description": "Swedish: what to check, and where"}},
+                                            "required": ["date", "what"]}},
+                     "required": ["covers", "gaps", "check_yourself"]},
         "post_mortem": {"type": ["string", "null"], "description": "A miss only. Swedish: where it was announced, which of the "
                         "watches could have seen it and why none did, and what you changed so the next one is caught"},
         "summary": {"type": "string", "description": "Swedish: what you found out and did, briefly"},
     },
-    "required": ["interpretation", "names", "past", "cycle", "channels", "watches", "current", "summary"],
+    "required": ["interpretation", "names", "past", "cycle", "channels", "watches", "current", "coverage", "summary"],
 }
 
 
@@ -248,6 +268,8 @@ class Wanted:
             if w["status"] == "investigating":
                 if last_at is None or now - last_at >= AGAIN_AFTER:
                     return w, w.get("why_now") or "ny efterlysning"
+            elif w.get("blind_since") and (last_at is None or now - last_at >= AGAIN_AFTER):
+                return w, "ingen av bevakningarna går att läsa: hitta andra vägar att se det"
             elif w["status"] == "waiting":
                 if q := w.get("question"):
                     asked = await self.items.get(int(q))
@@ -277,10 +299,105 @@ class Wanted:
     async def tick(self, now: datetime | None = None) -> bool:
         """Investigates one efterlysning that is due. True if one ran."""
         now = now or datetime.now(self.tz)
+        await self.health(now)
         if (up := await self.next_up(now)) is None:
             return False
         w, why = up
         return await self.investigate(w, why, now)
+
+    # --- what the owner is told -----------------------------------------------------------
+
+    async def _sight(self, w: dict) -> tuple[bool, list[str]]:
+        """Whether any of its watches can see now (active, and its last read went without error), and what is wrong
+        with the ones that can't."""
+        seeing, wrong = False, []
+        for sid in _json(w, "watches", []):
+            r = await routines.find(self.db, "stream", sid)
+            failures = await self.db.kv_get(f"stream.failures.{sid}", 0) or 0
+            if r is not None and r["status"] == "active" and not failures:
+                seeing = True
+                continue
+            stats = await self.db.fetchone("SELECT last_error FROM stream_stats WHERE stream = ?", (sid,))
+            error = r.get("health") if r else None
+            error = error or (stats["last_error"] if stats and stats["last_error"] else f"{failures} fel i rad")
+            why = "finns inte längre" if r is None else f"pausad ({error})" if r["status"] != "active" else error
+            wrong.append(f"{sid}: {why}"[:160])
+        return seeing, wrong
+
+    async def health(self, now: datetime) -> None:
+        """An efterlysning none of whose watches can be read is blind: it is investigated again at once (next_up), and
+        if that doesn't mend it, the owner is told to look themselves; and told again when it sees."""
+        from agent.pipeline.outbox import WATCH_REPORT, add_candidate
+
+        for w in await self.items.find("wanted", status=("watching", "found")):
+            if not _json(w, "watches", []):
+                continue
+            seeing, wrong = await self._sight(w)
+            since = w.get("blind_since")
+            if seeing:
+                if since:
+                    await self.items.update(w["id"], "system", data={"blind_since": None, "blind_told": None},
+                                            note="bevakningarna ser igen")
+                    if w.get("blind_told"):
+                        await add_candidate(self.db, WATCH_REPORT, f"Bevakningen fungerar igen: {w['title']}"[:120],
+                                            f"Besked om efterlysningen {ref(w)} ({w.get('asked') or w['title']}): bevakningen fungerar "
+                                            f"igen, så Audax ser det igen. Ägaren fick veta att den inte gick att läsa; säg kort att "
+                                            f"det är löst.", {"relevance": "high", "wanted": w["id"],
+                                                               "reason": f"Ägaren fick veta att {ref(w)} var blind; nu ser den igen."})
+                continue
+            if not since:
+                await self.items.update(w["id"], "system", data={"blind_since": f"{now:%Y-%m-%dT%H:%M}"},
+                                        note="ingen av bevakningarna går att läsa: " + "; ".join(wrong))
+                continue
+            if w.get("blind_told"):
+                continue
+            inside = next_look(_json(w, "cycle", {}), _today(now))[1]
+            if now - datetime.fromisoformat(since).replace(tzinfo=self.tz) < (BLIND_TELL_IN_WINDOW if inside else BLIND_TELL):
+                continue
+            own = [c for c in _json(w, "channels", []) if c.get("url")]
+            look = ", ".join(f"{c['name']} ({c['url']})" for c in own[:3]) or "där det brukar annonseras"
+            await add_candidate(
+                self.db, WATCH_REPORT, f"Bevakningen går inte att läsa: {w['title']}"[:120],
+                f"Besked om efterlysningen {ref(w)} ({w.get('asked') or w['title']}): ingen av bevakningarna går att läsa "
+                f"sedan {since.replace('T', ' ')}, och en ny utredning har inte löst det. Fel: {'; '.join(wrong)}. "
+                f"Säg det rakt ut: tills det är löst ser Audax inte detta, så ägaren bör kolla själv: {look}. "
+                f"Audax säger till när det fungerar igen.",
+                {"relevance": "high", "wanted": w["id"],
+                 "reason": f"Ägaren bad om {ref(w)} och litar på att Audax ser det; nu gör den inte det."})
+            await self.items.update(w["id"], "system", data={"blind_told": f"{now:%Y-%m-%dT%H:%M}"}, note="ägaren fick veta")
+            log.warning("efterlysning %s is blind; the owner is told", ref(w))
+
+    async def _report(self, w: dict, out: dict, chosen: list[dict], checks: list[dict], status: str) -> None:
+        """The first time it is watched: what Audax understood, where it watches and how often, what it can't see, and a
+        date to look themselves when one is known. The Assistant says it; the desk only chooses the moment."""
+        from agent.pipeline.outbox import WATCH_REPORT, add_candidate
+
+        result = {c["watch"]: c for c in checks}
+        lines = []
+        for c in chosen:
+            r = await routines.find(self.db, "stream", c["id"])
+            minutes = ((r or {}).get("_config", {}).get("stream", {}) or {}).get("poll_minutes")
+            pace = ("" if not minutes else "kollas en gång i timmen" if minutes == 60 else
+                    f"kollas en gång per {minutes / 60:g} timmar" if minutes > 60 else f"kollas en gång per {minutes} minuter")
+            test = {"pass": "hade sett en tidigare omgång", "fail": "hade inte sett en tidigare omgång",
+                    "unverifiable": "gick inte att pröva mot en tidigare omgång"}.get(result.get(c["id"], {}).get("result"), "")
+            lines.append(f"{c['name']} ({c['target']}; {', '.join(x for x in (pace, test) if x)})")
+        coverage = out.get("coverage") or {}
+        later = coverage.get("check_yourself") or {}
+        body = (f"Besked om efterlysningen {ref(w)}. Ägaren bad: \"{w.get('asked') or w['title']}\". "
+                f"Så här förstod Audax det: {out.get('interpretation') or w['title']}. "
+                + (f"Bevakar: {'; '.join(lines)}. " if lines else "Inget går att bevaka än. ")
+                + (f"Det täcker: {coverage['covers']}. " if coverage.get("covers") else "")
+                + (f"Det täcker inte eller är osäkert: {coverage['gaps']}. " if coverage.get("gaps") else "")
+                + ("Inget av det valda hade sett en tidigare omgång: säg det. " if checks and not any(c["result"] == "pass" for c in checks)
+                   and any(c["result"] == "fail" for c in checks) else "")
+                + ("Något är öppet nu och kommer som eget fynd. " if status == "found" or (out.get("current") or {}).get("found") else "")
+                + (f"Föreslå en påminnelse {later['date']} så att ägaren kollar själv: {later['what']}. Boka den bara om ägaren "
+                   f"säger ja. " if later.get("date") else "")
+                + "Säg kort vad Audax gör och vad det inte ser, så ägaren vet vad det går att lita på; fråga om tolkningen stämmer.")
+        await add_candidate(self.db, WATCH_REPORT, f"Så bevakar jag: {w['title']}"[:120], body,
+                            {"relevance": "high", "wanted": w["id"],
+                             "reason": f"Ägaren bad om {ref(w)}: det ska vara klart vad bevakningen ser och inte ser."})
 
     # --- the investigation ----------------------------------------------------------------
 
@@ -411,8 +528,12 @@ class Wanted:
             "tries": 0 if passed or status != "investigating" else tries,
             "question": str(question_id) if question_id else None,
             "post_mortem": out.get("post_mortem"),
+            "coverage": json.dumps(out.get("coverage") or {}, ensure_ascii=False),
             **({"finding": finding_note} if finding_note else {}),
         }
+        if status in ("watching", "found") and not w.get("reported"):
+            await self._report(w, out, chosen, checks, status)
+            data["reported"] = f"{today}"
         failed = [c for c in checks if c["result"] == "fail"]
         note = out.get("summary") or "utredd"
         if failed:

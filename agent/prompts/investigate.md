@@ -25,6 +25,7 @@ What is known so far:
 
    Two or three good ones beat many weak ones. A page you choose must be one that will mention it. A news search must use words that would have found an earlier round. The code checks this and tells you which failed.
 7. **Unclear what {owner} means?** If you can't tell after looking, put one `question` with your guess and two or three concrete candidates they can point at. If you can make a reasonable reading, investigate that reading and leave the question out; a question costs {owner} attention.
+8. **Say what it rests on.** {owner} will trust what Audax watches, so `coverage` says it honestly: what the watches will catch and how soon (`covers`); what they can't see or you are unsure of, such as a page that couldn't be read, a channel left unwatched or a guess about the name, and what {owner} had better keep an eye on themselves (`gaps`); and, when a date is known (a window opening, a release, a deadline), the day {owner} would do well to look themselves (`check_yourself`). Audax tells {owner} this when the watching starts.
 
 If this is a **miss** ({owner} found one themselves): find where it was announced and when, which kind of watch would have seen it, and why none did. Then choose watches so the next one is caught, and write that in `post_mortem`.
 
@@ -36,4 +37,4 @@ Never conclude that it doesn't exist because one search found nothing. Say what 
 {memory}
 
 ## Output (Swedish where text)
-`interpretation`, `names`, `organizer`, `past`, `cycle`, `channels`, `watches`, `current`, `question` (or null), `post_mortem` (a miss only), and a short `summary`.
+`interpretation`, `names`, `organizer`, `past`, `cycle`, `channels`, `watches`, `current`, `coverage`, `question` (or null), `post_mortem` (a miss only), and a short `summary`.

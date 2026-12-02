@@ -229,6 +229,10 @@ FORMS: dict[str, Form] = {f.name: f for f in (
             Field("why_now", help="why it is investigated now"),
             Field("investigated_at", help="when it was last investigated, local time"),
             Field("tries", "int", help="investigations in a row whose watches all failed the check"),
+            Field("coverage", help="JSON {covers, gaps, check_yourself}: what the watches see and don't, for the owner"),
+            Field("reported", help="when the owner was told how it is watched (YYYY-MM-DD)"),
+            Field("blind_since", help="since when none of its watches can be read, local time"),
+            Field("blind_told", help="when the owner was told it can't be seen, local time"),
         ),
     ),
     Form(

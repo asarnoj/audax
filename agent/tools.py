@@ -842,7 +842,8 @@ def _post_tools(posts: Posts, turn: TurnContext | None = None) -> list:
         if wanted.starter is not None:
             wanted.starter()
         return _text("[internal] Researcher investigates it now: what it is called, when it happened before, where it is "
-                     "announced. A question comes back to you if what they mean is unclear; what is found goes the usual way."
+                     "announced. A question comes back to you if what they mean is unclear; what is found goes the usual way. When "
+                     "it is done, they get a report on how it is watched and what it can't see: until then, promise nothing."
                      + (" The miss is looked into too: how it could have been caught." if kind == "miss" else ""))
 
     return [send_post, question, watch_source, change_watch, look_for]

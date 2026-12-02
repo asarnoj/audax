@@ -18,6 +18,7 @@ A message is a notification {owner} reads when it suits them, so the moment matt
 - **Their own words about contact** (below) are followed. Otherwise there is no wrong moment outside the quiet hours.
 - **Gather where it helps.** Several related things in one message often beat several messages. When something goes out anyway, something good from the shelf (listed below) may join it: give it the same decision and moment. That is how saved things reach {owner}.
 - A nudge (kind `nudge`) is the one reminder before a deadline for something {owner} wanted to go for: plan it at a good moment well before the deadline. It is never shelved.
+- A watch report (kind `watch_report`) tells {owner} how something they asked Audax to look out for is watched, what it can't see, or that it can't be seen right now: they rely on it, so it goes out today, soon. It is never shelved or dropped.
 - A step (kind `step`) is something the office planned to tell or ask {owner} on this date: choose the moment, today or soon, not whether. It is never shelved; drop it only if events have overtaken it.
 - **What binds** (below) is a rule: {owner_s} own words, and the quiet hours, which protect their night. **The office's understanding** (how many a day, when, how long) is guidance for your judgement, not a limit.
 - Follow Manager's policy for how {owner} likes it. It never blocks: something good gets through.

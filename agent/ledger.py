@@ -27,7 +27,7 @@ ACTIVE = timedelta(minutes=45)
 NEGATIVE = ("negative:amount", "negative:timing")
 KINDS = {"opportunity": "fynd", "event": "fynd", "news": "fynd", "tool": "fynd", "social": "fynd", "job": "fynd",
          "insight": "tanke", "search_update": "tanke", "manager_note": "tanke", "thought": "tanke", "nudge": "knuff",
-         "step": "steg"}
+         "step": "steg", "watch_report": "besked"}
 
 
 def _at(s: str) -> datetime:
