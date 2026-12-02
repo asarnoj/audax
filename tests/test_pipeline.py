@@ -1,3 +1,4 @@
+from tests.conftest import known_owner
 import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -56,7 +57,9 @@ def gate_returning(db, tmp_path, structured, calls=None):
     return ClaudeGate(db, tmp_path, runner=runner)
 
 
-async def make_dispatcher(db, tmp_path, structured, calls=None):
+async def make_dispatcher(db, tmp_path, structured, calls=None, owner_known=True):
+    if owner_known:   # the desk works for someone Audax knows; a new owner's delivery waits (see the test below)
+        await known_owner(db)
     sent = []
 
     async def send_text(text, candidate_id=None, origin=None):
@@ -565,3 +568,19 @@ async def test_the_shelf_is_judged_again_once(db):
     assert await reopen_shelf(db, "t", "ny bedömning") == 1 and await reopen_shelf(db, "t", "ny bedömning") == 0
     status = {r["id"]: r["status"] for r in await db.fetchall("SELECT id, status FROM candidates")}
     assert status == {good: "pending", weak: "shelved"}
+
+
+async def test_nothing_goes_out_before_audax_knows_the_owner(tmp_path):
+    """A new owner's first minutes ran on the example missions: what the desk picked for nobody waits on the shelf."""
+    fresh = Database(tmp_path / "new.db")
+    await fresh.open()
+    a = await add_candidate(fresh, "event", "Hackathon", "Ett hackathon", {}, url="https://h")
+    d, sent = await make_dispatcher(fresh, tmp_path, {"decisions": []}, owner_known=False)
+    assert await d.outbox.deliver([await fresh.fetchone("SELECT * FROM candidates WHERE id = ?", (a,))]) == []
+    assert not sent
+    assert (await fresh.fetchone("SELECT status FROM candidates WHERE id = ?", (a,)))["status"] == "shelved"
+    await known_owner(fresh)
+    b = await add_candidate(fresh, "event", "Hackathon 2", "Ett till", {}, url="https://h2")
+    await d.outbox.deliver([await fresh.fetchone("SELECT * FROM candidates WHERE id = ?", (b,))])
+    assert len(sent) == 1
+    await fresh.close()

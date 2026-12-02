@@ -1,3 +1,4 @@
+from tests.conftest import known_owner
 import asyncio
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -29,6 +30,7 @@ class FakeMemory:
 async def setup(tmp_path):
     db = Database(tmp_path / "t.db")
     await db.open()
+    await known_owner(db)
     sent = []
 
     async def send_text(text, candidate_id=None, origin=None):

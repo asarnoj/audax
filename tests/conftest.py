@@ -21,3 +21,10 @@ def fresh_routines(monkeypatch):
     monkeypatch.setattr(routines, "_missions", [])
     monkeypatch.setattr(routines, "_loaded", False)
     monkeypatch.setattr(routines, "on_streams_changed", [])
+
+
+async def known_owner(db) -> None:
+    """Audax knows something the owner said: proactive delivery goes out (a new owner's waits; agent/pipeline/outbox.py)."""
+    from agent.items import Items
+
+    await Items(db).create("belief", "Ägaren finns", "chat", kind="fact", source={"type": "owner"})

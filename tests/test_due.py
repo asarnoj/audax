@@ -1,3 +1,4 @@
+from tests.conftest import known_owner
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -163,5 +164,6 @@ async def test_with_a_desk_a_step_for_the_owner_is_offered_to_it_and_done_when_i
     async def speak(instruction, about=frozenset()):
         return [await db.execute("INSERT INTO messages (telegram_message_id, direction, text, origin) VALUES (1, 'out', 'x', 'proactive')")]
 
+    await known_owner(db)
     await Outbox(db, None, None, speak).deliver([row])
     assert (await Items(db).get(tell))["status"] == "done"

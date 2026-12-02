@@ -86,6 +86,15 @@ class Outbox:
             log.warning("delivery held: %d proactive messages in the last hour (breaker)", sent["n"])
             await self.db.kv_set(BREAKER_KEY, utc_iso(self.schedule.now()))
             return []
+        from agent.beliefs import owner_is_new
+
+        if rows and await owner_is_new(self.db):   # nothing judged for someone Audax knows nothing of yet (a friend's
+            for r in rows:                          # first minutes ran on the example missions); the shelf keeps it
+                if await self.db.execute_count("UPDATE candidates SET status = 'shelved', tier = 'shelf', updated_at = datetime('now') "
+                                               "WHERE id = ? AND status IN ('pending', 'scheduled')", (r["id"],)):
+                    await self.record(r["id"], "outbox", "shelf", "Inte skickat: Audax visste ännu inget om ägaren.", {})
+            log.info("delivery held: the owner is new; %d candidate(s) to the shelf", len(rows))
+            return []
         claimed = []
         for r in rows:
             if await self.db.execute_count(
