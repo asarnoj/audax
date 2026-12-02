@@ -945,7 +945,8 @@ def build_mail_tools(reader, turn: TurnContext | None = None) -> tuple[dict[str,
         "mail_search",
         "Search {owner_s} mail (read-only; nothing can be sent or changed). Uses Gmail search syntax, e.g. "
         "'from:spotify.com', 'subject:intervju newer_than:30d', 'in:sent ansökan'. Returns id, date, sender, subject "
-        "and a snippet, newest first. Use it when {owner} asks about something that would be in their mail.",
+        "and a snippet, newest first. Use it when {owner} asks about something that would be in their mail. Reading mail "
+        "closes page reading (web_read) for the rest of this turn: when you need the web too, read the pages first.",
         {
             "type": "object",
             "properties": {
