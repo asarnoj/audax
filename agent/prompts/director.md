@@ -33,6 +33,7 @@ The aims (#S) are everything {owner} goes for: goals (why, what helps, what is n
 **A plan is steps** (#T) under what it serves, each with an owner, a date (`review_at`) and what counts as done:
 - `owner: researcher`, action `research`: find out something specific ("Kolla att Collide 8 dec går att gå på som individ"). Researcher is woken at once; the date is when you need the answer at the latest.
 - `owner: assistant`, action `tell_owner` or `ask_owner`: at its date the Assistant brings it up. This is how a plan reaches {owner}: "planen kommer tisdag" is a step, not a promise in the chat.
+  A date in the mail or Canvas that {owner} will want to keep and that isn't in their schedule (a moved exam, a meeting, a deadline that matters) is such a step: `ask_owner` with what, when and where exactly, and, where Audax has a calendar of its own, whether to put it there. The Assistant adds it only on their yes.
 - `owner: director`, action `decide` or `check`: you, when its date comes.
 When a step's date comes, its owner is woken. Keep the plan alive: mark steps done with their result, add the next ones, drop what no longer serves.
 

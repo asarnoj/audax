@@ -53,7 +53,7 @@ async def open_item_question(db) -> dict | None:
         return None   # one just asked: let it be answered first
     found = await items.find("question", status="open", where="json_extract(data, '$.to') = 'owner'", limit=1)
     return found[0] if found else None
-from agent.tools import TurnContext, build_canvas_tools, build_chat_tools, build_github_tools, build_mail_tools, build_web_tools, create_sdk_mcp_server
+from agent.tools import TurnContext, build_calendar_tools, build_canvas_tools, build_chat_tools, build_github_tools, build_mail_tools, build_web_tools, create_sdk_mcp_server
 
 log = logging.getLogger(__name__)
 
@@ -152,6 +152,7 @@ class ChatSession:
         self.web = None  # set by main: WebReader (web_read tool)
         self.mail = None  # set by main: read-only MailReader
         self.canvas = None  # set by main: read-only CanvasReader
+        self.calendar_writer = None  # set by main: Audax's own calendar (agent/calendar_write.py)
         self.db = db
         self.inbox = Posts(db)
         self.gate = gate
@@ -454,6 +455,9 @@ class ChatSession:
         if self.canvas is not None:
             c_servers, c_names = build_canvas_tools(self.canvas, turn)
             mcp_servers, tool_names = {**mcp_servers, **c_servers}, tool_names + c_names
+        if self.calendar_writer is not None:
+            k_servers, k_names = build_calendar_tools(self.calendar_writer, self.settings.timezone)
+            mcp_servers, tool_names = {**mcp_servers, **k_servers}, tool_names + k_names
         internal = batch[0].internal
         session_id = await self.db.kv_get(SESSION_KEY)
         prompt = await self._prompt(batch)

@@ -6,7 +6,7 @@ import asyncio
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
@@ -85,6 +85,10 @@ def load_calendar_configs() -> tuple[list[CalendarConfig], dict]:
                 calendars=tuple(c.strip() for c in env(s.get("calendars_env")).split(",") if c.strip()),
             )
         )
+    write = data.get("write") or {}
+    # Audax's own calendar (agent/calendar_write.py) is read back with its source's others, so what it added shows
+    configs = [replace(c, calendars=c.calendars + (str(write["name"]),)) if c.id == write.get("source") and c.calendars
+               and write.get("name") and write["name"] not in c.calendars else c for c in configs]
     return configs, {k: v for k, v in data.items() if k != "sources"}
 
 

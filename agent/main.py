@@ -21,6 +21,7 @@ from agent.director import Director
 from agent.inspect import Inspector
 from agent.prompts import prompt, set_owner
 from agent.web import WebReader
+from agent.calendar_write import build_writer
 from agent.canvas import CanvasReader
 from agent.mail import MailReader
 from agent.windows import GitHubReader, all_windows
@@ -229,6 +230,7 @@ async def serve(settings, db: Database) -> None:
     director.windows = all_windows  # GitHub; the Director adds mail itself, in the daily review only
     director.mail = bot.chat.mail = mail
     director.canvas = bot.chat.canvas = CanvasReader(tz=settings.timezone) if CanvasReader.configured() else None  # read-only
+    bot.chat.calendar_writer = build_writer(cal_configs, cal_options, db, settings.timezone)  # its own calendar only
     if os.getenv("GITHUB_USER") or os.getenv("GITHUB_TOKEN"):
         director.github = bot.chat.github = GitHubReader()
     web = WebReader(db, github=director.github)

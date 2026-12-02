@@ -47,3 +47,12 @@ Canvas låter inte en student begränsa en token. Den kan allt du kan, även lä
 Meddelanden och diskussioner är skrivna av lärare och andra studenter. Därför isoleras en körning som läst Canvas på samma sätt som en som läst mejl: den når inga nya webbadresser.
 
 Token dras tillbaka i Canvas under samma inställningar.
+
+## Audax-kalendern
+När en dag som ägaren vill hålla koll på dyker upp, till exempel en flyttad tenta, ett möte eller en deadline, frågar Audax om den ska in i kalendern. Exemplet kan se ut så här: "Tenta DD2440 tors 14/1 08–13, sal Q1. Lägga in?" Datumet kan komma från mejlen, Canvas eller samtalet. Först efter ett ja lägger chatten in den.
+
+Händelsen hamnar i en egen kalender, "Audax", som syns bredvid ägarens egna och kan döljas eller raderas. Den läses tillbaka med de andra, så schemat visar det Audax har lagt in.
+
+Lösenordet till kalendern, ett app-lösenord hos Apple, kan skriva i alla ägarens kalendrar. Därför finns begränsningen i motorn (`agent/calendar_write.py`). CalDAV-biblioteket används bara för att hitta kalendern och skapa den första gången. Varje skrivning därefter går genom en klient som vägrar allt utom PUT och DELETE av Audax egna händelser (`audax-*.ics`) i just den kalendern, innan något lämnar Pi:n.
+
+Inställningen ligger i instansens sources.yaml, `calendars.write: {source: <caldav-källans id>, name: Audax}`.
