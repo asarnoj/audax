@@ -147,10 +147,17 @@ class WebReader:
         )
 
     async def _best_method(self, domain: str) -> str | None:
-        row = await self.db.fetchone(
-            "SELECT method FROM web_domains WHERE domain = ? AND ok > 0 ORDER BY ok * 1.0 / (ok + fail) DESC, ok DESC LIMIT 1", (domain,)
+        """The method to try first. The reader service renders pages its own way and can drop parts of them (2 Dec: a
+        course page's examiner, there in the page itself), so it goes first only where the page itself mostly fails."""
+        rows = await self.db.fetchall(
+            "SELECT method, ok, fail FROM web_domains WHERE domain = ? AND ok > 0 ORDER BY ok * 1.0 / (ok + fail) DESC, ok DESC", (domain,)
         )
-        return row["method"] if row else None
+        if not rows:
+            return None
+        direct = next((r for r in rows if r["method"] == "direct"), None)
+        if rows[0]["method"] == "reader" and direct and direct["ok"] >= direct["fail"]:
+            return "direct"
+        return rows[0]["method"]
 
     async def stats(self, limit: int = 12) -> str:
         """Which domains are hard to read, for the Director."""

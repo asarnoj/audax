@@ -61,3 +61,11 @@ async def test_reports_failure_honestly_without_reader(db):
     t = transport({"https://x.example/": httpx.Response(503, text="down")})
     text, method = await WebReader(db, transport=t, reader_service=False).read("x.example/page")
     assert method == "none" and text.startswith("Kunde inte läsa https://x.example/page")
+
+
+async def test_the_page_itself_goes_before_the_reader_where_it_mostly_works(db):
+    # 2 Dec: the reader had a perfect record on a domain and went first, and dropped the examiner the page itself showed
+    await db.execute("INSERT INTO web_domains (domain, method, ok, fail) VALUES ('uni.example', 'direct', 61, 1), ('uni.example', 'reader', 53, 0), "
+                     "('shy.example', 'direct', 1, 5), ('shy.example', 'reader', 4, 0)")
+    w = WebReader(db, transport=transport({}))
+    assert await w._best_method("uni.example") == "direct" and await w._best_method("shy.example") == "reader"

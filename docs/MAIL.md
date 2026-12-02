@@ -60,6 +60,6 @@ Inställningen ligger i instansens sources.yaml, `calendars.write: {source: <cal
 ## Utkast i ägarens ton
 Chatten kan skriva utkast som ägaren kopierar och skickar själv, till exempel svar på mejl, ansökningar eller meddelanden. Det gör den när ägaren ber om det, eller erbjuder det när ett mejl tydligt väntar på svar. Director kan också göra ett sådant erbjudande till ett steg. Om profilen säger att det inte ska erbjudas, gör den det inte.
 
-Före utkastet läser chatten två eller tre av ägarens egna skickade mejl av samma slag, och hur ägaren skriver i chatten. Utkastet tar efter hälsning, längd, ton, språk och avslutning. Det som ägaren måste fylla i markeras med [ ].
+Före utkastet läser chatten två eller tre av ägarens egna skickade mejl av samma slag, och hur ägaren skriver i chatten. Utkastet tar efter hälsning, längd, ton, språk och avslutning. Utkastet är komplett och har inga luckor att fylla i. Det som går att slå upp, till exempel ett namn, en adress eller ett datum, slår chatten upp. Det som bara ägaren vet frågar den efter först, allt i ett kort meddelande, och skriver sedan utkastet utifrån svaret.
 
 Utkastet kommer som ett eget meddelande, så det kan kopieras i ett stycke. Audax skickar aldrig något till någon.
