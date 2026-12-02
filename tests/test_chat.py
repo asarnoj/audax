@@ -183,6 +183,26 @@ async def test_a_delivery_is_written_with_a_short_brief_and_the_conversation_hea
         await chat.speak("redan sagt: samma hackathon")
 
 
+async def test_a_draft_goes_out_as_a_message_of_its_own_to_copy(db, tmp_path):
+    async def runner(task, ws, on_rl):
+        return RunResult(text="", structured={"message": "Här är ett utkast i din stil.", "draft": "Hej Anna,\n\nTack för svaret!\n\n/J"},
+                         session_id="s")
+
+    sent = []
+
+    async def send(text, candidate_id=None, origin=None, in_session=False):
+        sent.append((origin, text))
+        return [len(sent)]
+
+    async def typing():
+        pass
+
+    chat = ChatSession(load_settings(), db, ClaudeGate(db, tmp_path, runner=runner), FakeMemory(), send, typing)
+    chat.submit(Incoming(text="skriv ett svar till Anna"))
+    await wait_idle(chat)
+    assert sent == [("chat", "Här är ett utkast i din stil."), ("draft", "Hej Anna,\n\nTack för svaret!\n\n/J")]
+
+
 async def test_speak_failure_raises_so_caller_can_fall_back(db, tmp_path):
     async def runner(task, ws, on_rl):
         return RunResult(text="", is_error=True, error="boom")

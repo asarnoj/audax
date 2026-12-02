@@ -56,3 +56,10 @@ Händelsen hamnar i en egen kalender, "Audax", som syns bredvid ägarens egna oc
 Lösenordet till kalendern, ett app-lösenord hos Apple, kan skriva i alla ägarens kalendrar. Därför finns begränsningen i motorn (`agent/calendar_write.py`). CalDAV-biblioteket används bara för att hitta kalendern och skapa den första gången. Varje skrivning därefter går genom en klient som vägrar allt utom PUT och DELETE av Audax egna händelser (`audax-*.ics`) i just den kalendern, innan något lämnar Pi:n.
 
 Inställningen ligger i instansens sources.yaml, `calendars.write: {source: <caldav-källans id>, name: Audax}`.
+
+## Utkast i ägarens ton
+Chatten kan skriva utkast som ägaren kopierar och skickar själv, till exempel svar på mejl, ansökningar eller meddelanden. Det gör den när ägaren ber om det, eller erbjuder det när ett mejl tydligt väntar på svar. Director kan också göra ett sådant erbjudande till ett steg. Om profilen säger att det inte ska erbjudas, gör den det inte.
+
+Före utkastet läser chatten två eller tre av ägarens egna skickade mejl av samma slag, och hur ägaren skriver i chatten. Utkastet tar efter hälsning, längd, ton, språk och avslutning. Det som ägaren måste fylla i markeras med [ ].
+
+Utkastet kommer som ett eget meddelande, så det kan kopieras i ett stycke. Audax skickar aldrig något till någon.

@@ -71,10 +71,16 @@ SEED_KEY = "chat.seed_summary"        # what the next new session starts from
 # What the owner reads is only this field: never the text the session writes between its tool calls.
 REPLY = {
     "type": "object",
-    "properties": {"message": {"type": "string", "description": "Swedish. Exactly the message the owner reads, nothing else. "
-                                                                 "Empty for an internal task that would only repeat what you already said."}},
+    "properties": {
+        "message": {"type": "string", "description": "Swedish. Exactly the message the owner reads, nothing else. "
+                                                     "Empty for an internal task that would only repeat what you already said."},
+        "draft": {"type": "string", "description": "Only when you wrote a draft for the owner to send themselves: exactly the "
+                                                   "text to copy (subject line first if a mail needs one), nothing around it. "
+                                                   "It goes out as a message of its own, after `message`, so it copies whole."},
+    },
     "required": ["message"],
 }
+DRAFT = "draft"   # messages.origin of a draft: the owner's words-to-be, not Audax speaking
 WEEKDAYS = ["mån", "tis", "ons", "tor", "fre", "lör", "sön"]
 MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
 
@@ -120,6 +126,11 @@ def failure_words(error: str | None) -> str:
 def _first_row(batch: list[Incoming]) -> int | None:
     rows = [m.message_row_id for m in batch if m.message_row_id]
     return min(rows) if rows else None
+
+
+def draft_of(result) -> str:
+    d = result.structured.get("draft") if isinstance(result.structured, dict) else None
+    return d.strip() if isinstance(d, str) else ""
 
 
 def message_of(result) -> str:
@@ -523,6 +534,9 @@ class ChatSession:
             ids = await self._send(reply, origin="proactive" if internal else "chat", in_session=True)
         else:
             log.warning("chat turn ended without a message; nothing sent")
+        draft = draft_of(result)
+        if draft:   # its own message, so it copies whole; the owner sends it, Audax never does
+            ids += await self._send(draft, origin=DRAFT, in_session=True)
         if turn.refs:  # link what this turn was about to its messages, so it can be looked up later
             await refs_mod.link(self.db, ids + [m.message_row_id for m in batch if m.message_row_id], turn.refs)
         if internal and batch[0].done and not batch[0].done.done():
