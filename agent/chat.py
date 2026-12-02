@@ -60,6 +60,7 @@ log = logging.getLogger(__name__)
 SESSION_KEY = "chat.session_id"
 SEEN_KEY = "chat.seen_message_id"  # highest messages.id already shown to the chat session
 PROACTIVE_LIMIT = 5
+REACTIONS_SEEN_KEY = "chat.seen_reaction_id"  # highest feedback.id of a reaction already shown to the chat
 RECALL = 4    # search hits added before an owner's turn
 RECENT = 20   # the latest messages are in the conversation already: recall looks further back
 DELIVER_CONTEXT = 12   # messages a delivery reads
@@ -295,6 +296,7 @@ class ChatSession:
             parts.append(f"[new session: summary of the conversation so far]\n{seed}\n[end]")
             parts.append(await self._recent_conversation(limit=12, before=_first_row(batch)))
         parts.extend(await self._proactive_since_last_turn())
+        parts.extend(await self._reactions_since_last_turn())
         if not batch[0].internal and (q := await self.inbox.open_question()):
             parts.append(
                 f"[open question #P{q['id']} from {q['sender']}: ask only if it fits naturally now, in your own words; if you "
@@ -379,6 +381,34 @@ class ChatSession:
             about = f" · about {r['refs']}" if r["refs"] else ""
             out.append(f"[you sent on your own {WEEKDAYS[when.weekday()]} {when:%H:%M}{about}]\n{text}\n[end]")
         return out
+
+    async def _reactions_since_last_turn(self) -> list[str]:
+        """The owner's reactions since the last turn, shown once. A reaction doesn't start a turn (it wants no answer);
+        it is recorded at once (agent/telegram_bot.py) and the chat hears of it here, the next time the owner writes."""
+        seen = await self.db.kv_get(REACTIONS_SEEN_KEY)
+        if seen is None:   # first time: from now on, not every reaction ever given
+            top = await self.db.fetchone("SELECT max(id) AS m FROM feedback")
+            await self.db.kv_set(REACTIONS_SEEN_KEY, top["m"] or 0)
+            return []
+        rows = await self.db.fetchall(
+            "SELECT f.id, f.value, m.text FROM feedback f JOIN messages m ON m.id = f.message_id "
+            "WHERE f.signal = 'reaction' AND f.id > ? AND m.direction = 'out' ORDER BY f.id", (seen,))
+        if not rows:
+            return []
+        await self.db.kv_set(REACTIONS_SEEN_KEY, rows[-1]["id"])
+        latest: dict[str, tuple[str, str]] = {}
+        for r in rows:   # the latest reaction on each message; one changed or taken back counts as that
+            latest[r["text"]] = (r["value"], r["text"])
+        lines = []
+        for value, text in list(latest.values())[-PROACTIVE_LIMIT:]:
+            if value == "removed":
+                continue
+            quoted = text if len(text) <= 160 else text[:160] + "…"
+            lines.append(f'{value} on "{quoted}"')
+        if not lines:
+            return []
+        return ["[the owner reacted since you last spoke (already recorded; don't answer the reactions themselves, but let "
+                "them tell you what landed):\n" + "\n".join(f"- {line}" for line in lines) + "\n[end]"]
 
     async def _deliver(self, msg: Incoming) -> None:
         """The deliver skill (instance/granskning/2026-10-20-omgang-4-rosten.md, 4.1 B): the same voice and the same

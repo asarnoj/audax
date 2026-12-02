@@ -203,6 +203,35 @@ async def test_a_draft_goes_out_as_a_message_of_its_own_to_copy(db, tmp_path):
     assert sent == [("chat", "Här är ett utkast i din stil."), ("draft", "Hej Anna,\n\nTack för svaret!\n\n/J")]
 
 
+async def test_the_chat_hears_of_reactions_once_when_the_owner_next_writes(db, tmp_path):
+    prompts = []
+
+    async def runner(task, ws, on_rl):
+        prompts.append(task.prompt)
+        return RunResult(text="", structured={"message": "ok"}, session_id="s")
+
+    async def send(text, candidate_id=None, origin=None, in_session=False):
+        return [await db.execute("INSERT INTO messages (telegram_message_id, direction, text, origin, in_session) VALUES (0, 'out', ?, ?, 1)", (text, origin))]
+
+    async def typing():
+        pass
+
+    await db.execute("INSERT INTO feedback (message_id, signal, value) VALUES (NULL, 'reaction', '👍')")   # long before
+    await ChatSession(load_settings(), db, ClaudeGate(db, tmp_path, runner=runner), FakeMemory(), send, typing)._reactions_since_last_turn()
+    m = await db.execute("INSERT INTO messages (telegram_message_id, direction, text, origin, in_session) VALUES (7, 'out', 'Här är utkastet till Anna.', 'chat', 1)")
+    g = await db.execute("INSERT INTO messages (telegram_message_id, direction, text, origin, in_session) VALUES (8, 'out', 'Godnatt!', 'chat', 1)")
+    await db.execute("INSERT INTO feedback (message_id, signal, value) VALUES (?, 'reaction', '❤️')", (m,))
+    await db.execute("INSERT INTO feedback (message_id, signal, value) VALUES (?, 'reaction', '👍')", (g,))
+    await db.execute("INSERT INTO feedback (message_id, signal, value) VALUES (?, 'reaction', 'removed')", (g,))   # taken back
+    chat = ChatSession(load_settings(), db, ClaudeGate(db, tmp_path, runner=runner), FakeMemory(), send, typing)
+    chat.submit(Incoming(text="hej"))
+    await wait_idle(chat)
+    chat.submit(Incoming(text="hej igen"))
+    await wait_idle(chat)
+    assert '❤️ on "Här är utkastet till Anna."' in prompts[0] and "don't answer" in prompts[0] and "Godnatt" not in prompts[0]
+    assert "reacted" not in prompts[1]   # once
+
+
 async def test_speak_failure_raises_so_caller_can_fall_back(db, tmp_path):
     async def runner(task, ws, on_rl):
         return RunResult(text="", is_error=True, error="boom")
