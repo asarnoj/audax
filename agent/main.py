@@ -21,6 +21,7 @@ from agent.director import Director
 from agent.inspect import Inspector
 from agent.prompts import prompt, set_owner
 from agent.web import WebReader
+from agent.canvas import CanvasReader
 from agent.mail import MailReader
 from agent.windows import GitHubReader, all_windows
 from agent.db import Database
@@ -227,6 +228,7 @@ async def serve(settings, db: Database) -> None:
     mail = MailReader(tz=settings.timezone) if MailReader.configured() else None  # read-only; Manager never gets it
     director.windows = all_windows  # GitHub; the Director adds mail itself, in the daily review only
     director.mail = bot.chat.mail = mail
+    director.canvas = bot.chat.canvas = CanvasReader(tz=settings.timezone) if CanvasReader.configured() else None  # read-only
     if os.getenv("GITHUB_USER") or os.getenv("GITHUB_TOKEN"):
         director.github = bot.chat.github = GitHubReader()
     web = WebReader(db, github=director.github)

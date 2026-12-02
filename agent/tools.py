@@ -948,3 +948,43 @@ def build_mail_tools(reader, turn: TurnContext | None = None) -> tuple[dict[str,
 
     server = create_sdk_mcp_server("mail", tools=[mail_search, mail_read])
     return {"mail": server}, ["mcp__mail__mail_search", "mcp__mail__mail_read"]
+
+
+def build_canvas_tools(reader, turn: TurnContext | None = None) -> tuple[dict[str, Any], list[str]]:
+    """Read-only Canvas (agent/canvas.py) for the chat and Director. Only GETs leave the Pi; nothing is submitted or changed."""
+    from agent.canvas import DATA_NOTE
+
+    @tool(
+        "canvas",
+        "Read {owner_s} Canvas, the school's learning platform (read-only; nothing can be submitted, posted or changed). "
+        "action=overview: current courses, what is due, what is missing and recent announcements. action=get: any Canvas "
+        "API GET path, e.g. '/api/v1/courses/{id}/assignments' (params bucket=upcoming), '/api/v1/courses/{id}/assignments/{id}', "
+        "'/api/v1/courses/{id}/modules' (params include[]=items), '/api/v1/courses/{id}/pages/{url}', "
+        "'/api/v1/courses/{id}/students/submissions' (grades), '/api/v1/calendar_events' (params type=assignment, "
+        "context_codes[]=course_{id}, start_date, end_date), '/api/v1/courses/{id}/discussion_topics'. Use it when {owner} "
+        "asks about courses, assignments, deadlines, grades or what a teacher said.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["overview", "get"]},
+                "path": {"type": "string", "description": "API path (action=get)"},
+                "params": {"type": "object", "description": "query parameters (action=get)"},
+            },
+            "required": ["action"],
+        },
+    )
+    async def canvas(args: dict[str, Any]) -> dict[str, Any]:
+        if turn is not None:
+            turn.mail_read = True  # written by teachers and other students: isolated like mail
+        try:
+            if args["action"] == "overview":
+                return _text(await reader.window())
+            if not args.get("path"):
+                return _text("[internal] Give a path.")
+            return _text(DATA_NOTE + "\n" + await reader.api_text(args["path"], args.get("params") or {}))
+        except Exception as e:
+            log.warning("canvas failed: %s", e)
+            return _text(f"[internal] Canvas couldn't be read right now ({type(e).__name__}).")
+
+    server = create_sdk_mcp_server("canvas", tools=[canvas])
+    return {"canvas": server}, ["mcp__canvas__canvas"]

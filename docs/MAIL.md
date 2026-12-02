@@ -1,6 +1,6 @@
 # Mejlen: skrivskyddat fönster
 
-Status: Gmail byggt · KTH-mejlen öppen fråga · hör till [MODEL.md](MODEL.md)
+Status: Gmail och Canvas byggda · skolmejlen via vidarebefordran · hör till [MODEL.md](MODEL.md)
 
 ## Vad det är till för
 Mejlen ger Audax sammanhang om vad som händer i ditt liv: svar på ansökningar, bokningar, deadlines, människor och åtaganden. Audax kan inte skicka, radera eller ändra något.
@@ -33,9 +33,17 @@ Nyckeln har bara behörigheten `gmail.readonly`, så den kan i sig inte skicka e
 
 Du kan dra tillbaka åtkomsten när som helst på [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 
-## KTH-mejlen
-KTH kör Microsoft 365, och där finns två vägar:
-- **Vidarebefordra till Gmail.** KTH tillåter det, men då sparas inga kopior i KTH-lådan, och KTH avråder eftersom mejl kan försvinna på vägen.
-- **Läsbehörighet via Microsoft (Mail.Read).** Det kräver att KTH låter studenter godkänna egna appar, vilket många universitet stänger av. Det behöver provas.
+## Skolmejlen (Microsoft 365)
+Läsbehörighet via Microsoft (Mail.Read) kräver att skolan låter studenter godkänna appar själva. Provat 2 dec 2026: skolan krävde administratörens godkännande. Vägen blir därför en regel i Outlook som vidarebefordrar en kopia av varje mejl till Gmail. Originalet ligger kvar i skolans låda, och Audax läser kopian med samma skrivskyddade nyckel som annan mejl. En sökning som `deliveredto:` eller `to:` på skolans adress hittar dem.
 
-Koden är byggd så att en andra brevlåda kan läggas till bredvid Gmail.
+## Canvas
+Canvas är skolans lärplattform: kurser, inlämningar, deadlines, betyg och meddelanden från lärarna. Audax läser den med en åtkomsttoken som du skapar själv (Canvas → Konto → Inställningar → Ny åtkomsttoken). Den ligger i `.env` på Pi:n som `CANVAS_BASE_URL` och `CANVAS_TOKEN`.
+
+Canvas låter inte en student begränsa en token. Den kan allt du kan, även lämna in och skriva. Därför finns begränsningen i motorn (`agent/canvas.py`): klienten vägrar allt som inte är en GET till Canvas-värdens `/api/v1/`, innan något lämnar Pi:n.
+
+- **Director** får i den dagliga genomgången kurserna på din Canvas-startsida, det som ska lämnas in, det som saknas från den senaste månaden och veckans meddelanden från lärarna. Den kan också läsa mer med verktyget `canvas`.
+- **Chatten** läser när du frågar, till exempel om en deadline, en uppgift eller ett betyg.
+
+Meddelanden och diskussioner är skrivna av lärare och andra studenter. Därför isoleras en körning som läst Canvas på samma sätt som en som läst mejl: den når inga nya webbadresser.
+
+Token dras tillbaka i Canvas under samma inställningar.

@@ -40,7 +40,7 @@ from agent.memory import MemoryRepo
 from agent.prompts import prompt as prompt_template
 from agent.research import load_research
 from agent.schedule import Schedule, utc_iso
-from agent.tools import build_github_tools, build_mail_tools, build_web_tools
+from agent.tools import build_canvas_tools, build_github_tools, build_mail_tools, build_web_tools
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +100,7 @@ class Director:
         self.github = None  # read-only GitHubReader for digging deeper during reflection
         self.web = None  # WebReader
         self.mail = None  # read-only MailReader: the daily review only (isolation, see run())
+        self.canvas = None  # read-only CanvasReader: like the mail, the daily review only
 
     # --- run --------------------------------------------------------------
 
@@ -150,8 +151,9 @@ class Director:
             context["idea_feedback"] = await self._idea_feedback()
         # Isolation: a run that reads mail never reaches new web addresses (so a mail can't make it leak data in a
         # URL). With mail connected, the daily review reads mail and has no web_read; the reflection has the web and
-        # never sees mail. WebSearch only sends a query to the search provider, so both keep it.
-        isolated = not reflect and self.mail is not None
+        # never sees mail. Canvas (teachers' and students' writing) is read the same way. WebSearch only sends a query
+        # to the search provider, so both keep it.
+        isolated = not reflect and (self.mail is not None or self.canvas is not None)
         tools = ["WebSearch", "Read(./memory/**)"] if reflect or self.web is not None else ["Read(./memory/**)"]
         mcp, names = build_office_tools(self.db, "director", memory=self.memory.path)   # beliefs, aims, steps, experiments, questions (agent/office_tools.py)
         tools = tools + names
@@ -161,9 +163,12 @@ class Director:
         if self.web is not None and not isolated:
             w, names = build_web_tools(self.web)
             mcp, tools = {**mcp, **w}, tools + names
-        if isolated:
+        if isolated and self.mail is not None:
             m, names = build_mail_tools(self.mail)
             mcp, tools = {**mcp, **m}, tools + names
+        if isolated and self.canvas is not None:
+            c, names = build_canvas_tools(self.canvas)
+            mcp, tools = {**mcp, **c}, tools + names
         try:
             result = await self.gate.run(
                 ClaudeTask(
@@ -265,6 +270,12 @@ class Director:
             except Exception as e:  # a broken mail token must not stop the Director
                 log.warning("mail window failed: %s", e)
                 parts.append(f"Mail: couldn't be read this time ({type(e).__name__}).")
+        if mode == "understand" and self.canvas is not None:
+            try:
+                parts.append(await self.canvas.window())
+            except Exception as e:  # nor a broken Canvas token
+                log.warning("canvas window failed: %s", e)
+                parts.append(f"Canvas: couldn't be read this time ({type(e).__name__}).")
         return "\n\n".join(parts)
 
     def _person_empty(self) -> bool:
