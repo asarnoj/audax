@@ -11,6 +11,8 @@ a conflict (quiet hours, a session, a pause) comes back at once, so the Assistan
 
 from __future__ import annotations
 
+import json
+
 from agent import trail
 
 import logging
@@ -160,12 +162,19 @@ class Agenda:
 
     # --- the view ----------------------------------------------------------
 
-    async def upcoming(self, days: int = 7) -> str:
-        """Everything planned, in time order: for Manager, the dispatcher, the Assistant and the web page."""
+    async def upcoming(self, days: int = 7, content: bool = False) -> str:
+        """Everything planned, in time order: for Manager, the dispatcher, the Assistant and the web page. With content
+        (Manager, who may cancel): what each planned finding or thought says and whose it is, not only its title (27 Nov:
+        a new thought was cancelled as a repeat of an earlier one from a title that read the same)."""
         until = utc_iso(self.schedule.now() + timedelta(days=days))
         items = []
         for r in await self.db.fetchall("SELECT * FROM candidates WHERE status = 'scheduled' AND deliver_at <= ?", (until,)):
-            items.append((r["deliver_at"], f"#F{r['id']} {r['kind']}: {r['title'][:90]}"))
+            line = f"#F{r['id']} {r['kind']}: {r['title'][:90]}"
+            if content:
+                sender = (json.loads(r["features"] or "{}") or {}).get("from")
+                body = " ".join((r["body"] or "").split())
+                line += (f" (från {sender})" if sender else "") + (f"\n    {body[:400]}" + ("…" if len(body) > 400 else "") if body else "")
+            items.append((r["deliver_at"], line))
         for b in await self.db.fetchall("SELECT * FROM bookings WHERE status = 'planned' AND due_at <= ?", (until,)):
             label = "ägarens påminnelse, fast" if b["fixed"] else ("löfte" if b["kind"] == "promise" else b["kind"])
             latest = f", senast {self.show(self.local(b['latest_at']))}" if b["latest_at"] else ""

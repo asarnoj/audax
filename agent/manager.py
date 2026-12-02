@@ -137,7 +137,7 @@ class Manager:
             working_memory=(self.memory.read(WORKING_MEMORY) or "(empty: this is your first run with a working memory)")
             + await earlier_runs(self.db, "manager", self.settings.timezone),
             situation=self.memory.read("direction/now.md") or "(Director has no picture yet)",
-            planned=await self.agenda.upcoming(7) if self.agenda else "(no schedule)",
+            planned=await self.agenda.upcoming(7, content=True) if self.agenda else "(no schedule)",
             desk=await self._desk(since_sql),
             measures=await self._measures(),
             policy=self.memory.read("policy.md", "lardomar.md"),
@@ -200,8 +200,17 @@ class Manager:
             if c["action"] == "cancel" and ref.startswith("#B"):
                 changes.append(await self.agenda.cancel(int(ref[2:]), "manager", c.get("reason", "")))
             elif c["action"] == "cancel" and ref.startswith("#F"):
-                await self.db.execute("UPDATE candidates SET status = 'shelved', tier = 'shelf' WHERE id = ? AND status = 'scheduled'", (int(ref[2:]),))
+                row = await self.db.fetchone("SELECT title, features FROM candidates WHERE id = ? AND status = 'scheduled'", (int(ref[2:]),))
+                if row is None:
+                    continue
+                await self.db.execute("UPDATE candidates SET status = 'shelved', tier = 'shelf' WHERE id = ?", (int(ref[2:]),))
                 changes.append(f"{ref} sparad till senare i stället: {c.get('reason', '')}")
+                sender = (json.loads(row["features"] or "{}") or {}).get("from")
+                if sender in ROLES and sender != "manager":   # its sender hears why, and may disagree
+                    pid = await self.posts.send("manager", sender, "note",
+                                                f"Jag tog {ref} ({row['title'][:120]}) ur schemat och sparade den till senare: {c.get('reason', '')}. "
+                                                "Om den säger något nytt som jag missade, säg det, så tar jag fram den igen.")
+                    changes.append(f"post #P{pid} till {sender} om {ref}")
             elif c["action"] == "move" and (at := self.agenda.parse(c.get("at") or "")):
                 changes.append(await self.agenda.move(ref, at, "manager", c.get("reason", "")))
         if review := out.get("desk_review"):

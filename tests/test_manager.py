@@ -159,3 +159,33 @@ async def test_manager_owns_the_schedule_but_not_the_owners_bookings(env, tmp_pa
     assert (await db.fetchone("SELECT deliver_at FROM candidates WHERE id = ?", (planned,)))["deliver_at"].startswith("2026-10-13T07:00")
     assert (await db.fetchone("SELECT status FROM bookings WHERE id = ?", (own,)))["status"] == "planned"  # the owner's own: fixed
     assert "bara ägaren kan stryka" in await account(db)
+
+
+async def test_manager_sees_what_a_planned_thought_says_and_its_sender_hears_when_it_is_cancelled(env, tmp_path):
+    from agent.agenda import Agenda
+    from agent.config import load_settings
+    from agent.schedule import Schedule
+
+    db, memory, _ = env
+    await begin(db)
+
+    class Clock(Schedule):
+        def now(self):
+            return NOW
+
+        async def slots(self, start, end, include_not_mine=False):
+            return []
+
+    agenda = Agenda(db, Clock(load_settings(), db, []))
+    thought = await db.execute(
+        "INSERT INTO candidates (kind, title, body, features, status, deliver_at) VALUES ('thought', 'Kopplingen till språkappen', "
+        "'Rättelse: kärnan är inlärarmodellering, inte samtal', '{\"from\": \"director\"}', 'scheduled', '2026-10-12T10:00:00+00:00')")
+    view = await agenda.upcoming(7, content=True)
+    assert "(från director)" in view and "inlärarmodellering" in view
+    assert "inlärarmodellering" not in await agenda.upcoming(7)   # the others see the titles
+    m = manager(db, memory, tmp_path)
+    m.agenda = agenda
+    await m.apply({**BASE, "agenda_changes": [{"id": f"#F{thought}", "action": "cancel", "reason": "samma som i går"}]}, NOW)
+    assert (await db.fetchone("SELECT status FROM candidates WHERE id = ?", (thought,)))["status"] == "shelved"
+    post = await db.fetchone("SELECT * FROM posts WHERE recipient = 'director' ORDER BY id DESC LIMIT 1")
+    assert post["sender"] == "manager" and f"#F{thought}" in post["body"] and "samma som i går" in post["body"]
