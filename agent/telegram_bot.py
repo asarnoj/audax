@@ -29,6 +29,7 @@ from telegram.ext import (
     filters,
 )
 
+from agent.beliefs import owner_is_new
 from agent.chat import ChatSession, Incoming
 from agent.claude_gate import ClaudeGate, ClaudeTask, Priority, QuotaPaused
 from agent.config import Settings
@@ -253,7 +254,7 @@ class TelegramBot:
                 f"Hej! Ditt chat-id är {chat_id}.\n"
                 "Lägg in det som TELEGRAM_CHAT_ID i .env och starta om agenten."
             )
-        elif chat_id == self.settings.telegram_chat_id and self.memory.is_new():
+        elif chat_id == self.settings.telegram_chat_id and await owner_is_new(self.db):
             await self.chat.start_interview()  # a new owner: get to know them first
         elif chat_id == self.settings.telegram_chat_id:
             await update.message.reply_text(

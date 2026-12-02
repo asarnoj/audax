@@ -185,6 +185,14 @@ async def profile_text(db: Database, owner_name: str = "ägaren", tz: str = "Eur
     return "\n".join(parts).rstrip() + "\n"
 
 
+async def owner_is_new(db: Database) -> bool:
+    """True until Audax knows anything of the owner: no belief but the engine's own starting assumptions (quiet hours
+    and the like, written at the first start). The profile is a view of the beliefs, so it is never the template by
+    the time the owner arrives, and cannot tell (a new owner was met without the interview)."""
+    return not await db.fetchone(
+        "SELECT 1 FROM items WHERE form = 'belief' AND coalesce(json_extract(source, '$.type'), '') != 'assumed' LIMIT 1")
+
+
 async def write_profile(db: Database, memory: Path, owner_name: str = "ägaren", tz: str = "Europe/Stockholm") -> bool:
     """Writes memory/profile.md from the beliefs when there are any. Returns whether the file changed."""
     if not await Items(db).find("belief", limit=1):

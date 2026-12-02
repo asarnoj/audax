@@ -295,16 +295,18 @@ def test_the_chat_writes_no_files():
     assert not [t for t in CHAT_TOOLS if t.startswith(("Edit", "Write"))]   # beliefs via remember; texts in the night pass
 
 
-def test_memory_is_new_until_the_profile_differs_from_the_template(tmp_path):
-    from agent.config import ROOT
-    from agent.memory import MemoryRepo
+async def test_the_owner_is_new_until_audax_knows_something_of_them(db):
+    """The first start writes the engine's own assumptions (quiet hours …) as beliefs, and the profile from them; the
+    owner who then opens the invite is still new, and gets the interview."""
+    from agent import assumptions
+    from agent.beliefs import owner_is_new
+    from agent.items import Items
 
-    mem = MemoryRepo(tmp_path)
-    assert mem.is_new()  # no profile at all
-    (tmp_path / "profile.md").write_text((ROOT / "templates" / "memory" / "profile.md").read_text())
-    assert mem.is_new()  # still the template: the interview starts on /start
-    (tmp_path / "profile.md").write_text("# Profil\n\n## Vem\n- Studerar på KTH\n")
-    assert not mem.is_new()
+    await assumptions.ensure(db, load_settings())
+    assert await Items(db).find("belief", limit=1)   # the starting assumptions are there
+    assert await owner_is_new(db)
+    await Items(db).create("belief", "Studerar på KTH", "chat", kind="fact", source={"type": "owner"})
+    assert not await owner_is_new(db)
 
 
 def test_only_the_reply_field_reaches_the_owner():

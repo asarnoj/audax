@@ -42,7 +42,7 @@ from agent.config import INSTANCE
 from agent.office import Office
 from agent import assumptions, opportunities, questions, threads
 from agent.due import Calendar, follower, starter
-from agent.beliefs import write_practice, write_profile
+from agent.beliefs import owner_is_new, write_practice, write_profile
 from agent.items import Items
 from agent import routines
 from agent.schedule import Schedule, describe_change, utc_iso
@@ -440,7 +440,7 @@ async def serve(settings, db: Database) -> None:
         log.info("shutting down (never bound)")
         await bot.stop()
         return
-    if settings.telegram_chat_id and memory.is_new() and not await db.kv_get("onboarding.started"):
+    if settings.telegram_chat_id and await owner_is_new(db) and not await db.kv_get("onboarding.started"):
         await db.kv_set("onboarding.started", datetime.now().isoformat())   # a new owner who just joined: get to know them
         await bot.chat.start_interview()
     scheduler.start()
