@@ -121,8 +121,8 @@ class Night:
             if force == "replay":
                 await self.rewind(now)
             only = force if force in dict(self.steps) else None   # one role's night step, e.g. one that failed
-            if only == "researcher":
-                await self.db.kv_set("night.force_researcher", True)
+            if only in ("researcher", "audit"):   # asked for by name: it runs even if it isn't due
+                await self.db.kv_set(f"night.force_{only}", True)
             log.info("night sweep started by hand%s", " (a replay of last night)" if force == "replay" else f" ({only} only)" if only else "")
             self.running = True
             try:

@@ -25,7 +25,7 @@ from agent.vocab import task_name, tier_of
 
 log = logging.getLogger(__name__)
 UTC = ZoneInfo("UTC")
-NIGHT = {"assistant_night", "director_understand", "director_reflect", "researcher_plan", "manager"}   # the night's work
+NIGHT = {"assistant_night", "director_understand", "director_reflect", "researcher_plan", "manager", "audit"}   # the night's work
 DAY_SLACK = 1.3   # a day may use a little more than a seventh of the week, the week never more than the cap
 # A run the host started by hand (deploy/audax night): the host's own testing, not the guest's use. It is not held by a
 # guest's cap and does not count toward it (31 Oct: the host's reruns of a guest's night used the guest's week, and the

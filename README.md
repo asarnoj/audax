@@ -2,7 +2,7 @@
 
 *Latin: bold, daring.*
 
-People easily go blind from their own uncertainty, or live in a bubble with a narrow picture of their paths. Audax is a personal agent that helps you reach outside both. It doesn't automate your life; it tries to **understand** it: what you work on, what you're after, what you keep running into. It finds what fits your interests, goals and projects, and tries things you didn't ask for. It suggests. It never acts on your behalf and never writes messages for you to send.
+People easily go blind from their own uncertainty, or live in a bubble with a narrow picture of their paths. Audax is a personal agent that helps you reach outside both. It doesn't automate your life; it tries to **understand** it: what you work on, what you're after, what you keep running into. It finds what fits your interests, goals and projects, and tries things you didn't ask for. It suggests. It never acts on your behalf: when a mail needs an answer it can offer a draft in your own tone, and you send it yourself, or not.
 
 It runs on a Raspberry Pi, talks to you in a single Telegram chat, and uses Claude through Claude Code on your own Claude subscription. It refuses to start if an API key is set.
 

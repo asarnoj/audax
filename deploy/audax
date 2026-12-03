@@ -14,7 +14,7 @@
 #   ./deploy/audax memory          what changed in memory and instance lately (git log)
 #   ./deploy/audax night [reflect|replay|<role>] [friend]   run the night sweep now (within ten minutes); reflect: Director
 #                                  reflects; replay: last night again from the evening before; <role>: only that role's step
-#                                  (assistant, director, researcher, manager); friend: in that friend's instance
+#                                  (assistant, director, researcher, manager, audit: the weekly read-through); friend: in that friend's instance
 #   ./deploy/audax friend <name> "<first name>" [cap $/week]   set up Audax for a friend (asks for their bot's token)
 #   ./deploy/audax friends         the friends' instances: running or not, and what each spent this week
 #   ./deploy/audax onboarding [host] try the first conversation in the terminal; nothing is kept (host: as a friend on host's machine)
@@ -40,7 +40,7 @@ case "${1:-today}" in
     case "${2:-}" in
       reflect) extra="INSERT OR REPLACE INTO kv (key, value) VALUES ('night.force_reflect', 'true');" ;;
       replay) force='\"replay\"'; extra="INSERT OR REPLACE INTO kv (key, value) VALUES ('night.force_reflect', 'true');" ;;
-      assistant|director|researcher|manager) force="\\\"$2\\\"" ;;
+      assistant|director|researcher|manager|audit) force="\\\"$2\\\"" ;;
     esac
     ssh "$PI_HOST" "sqlite3 $db \"INSERT OR REPLACE INTO kv (key, value) VALUES ('night.force', '$force'); $extra\""
     echo "Nattsvepet startar inom tio minuter. Följ det med ./deploy/audax logs, eller på kontorssidan." ;;

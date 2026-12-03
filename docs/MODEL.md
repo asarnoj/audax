@@ -277,6 +277,7 @@ En kedja som startar när du med störst sannolikhet sover, räknat ur när du b
 2. **Director** gör sin genomgång varje natt, och när det är dags reflektionen efter den. Reflektionen får bilden som genomgången just gjort aktuell och inga punkter, ingen inkorg och ingen genomgång: den är bara till för att tänka (16 nov: när den ersatte genomgången ärvde den städningen, och på elva dagar kom ingen ny idé ur den). En av dess frågor gäller vägarna till varje mål: hur folk faktiskt når dit, vilka av vägarna kontorets arbete täcker, och vilken ägaren minst troligt tar själv.
 3. **Researcher** planerar, om något kräver det.
 4. **Manager** granskar gårdagen och ser över schemat med den färska bilden.
+5. **Genomläsningen**, en gång i veckan. En körning läser det rollerna läste i natt, utan motorns instruktioner och med upprepade rader visade en gång. Den pekar ut det som säger emot något annat eller har passerat, och varje fynd blir en numrerad rad i en punkt hos den roll som äger texten ([agent/audit.py](../agent/audit.py)). Bakgrunden är att samma fakta står i fri text på många ställen. När läget ändras skrivs bara en del av dem om (1 dec: ett mål sa att spåret inte var valt, medan profilen i samma prompt sa att det var det). Kod hittar ett passerat datum men inte två texter som säger olika saker.
 
 Tar kvoten slut stannar kedjan och fortsätter där den slutade.
 

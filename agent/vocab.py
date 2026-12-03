@@ -29,6 +29,7 @@ KINDS = {
     "scout_queries": ("researcher", "Search queries"),
     "manager": ("manager", "Daily review"),
     "dispatcher": ("manager", "Dispatcher"),
+    "audit": ("manager", "Weekly read-through"),
     "builder": ("build", "Code change"),
 }
 
@@ -40,7 +41,7 @@ TIERS = {
     "chat": 1, "builder": 2, "investigate": 2,
     "deliver": 3, "check": 3, "chat_summary": 3, "triage": 3, "dispatcher": 3, "page_extract": 3, "scout_queries": 3,
     "assistant_night": 4, "director_understand": 4, "manager": 4,
-    "researcher_plan": 5, "research": 5, "research_deep": 5, "director_reflect": 5,
+    "researcher_plan": 5, "research": 5, "research_deep": 5, "director_reflect": 5, "audit": 5,
 }
 
 

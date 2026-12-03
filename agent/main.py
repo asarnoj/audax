@@ -38,6 +38,7 @@ from agent.reload import ConfigWatcher
 from agent.research import Researcher, load_research
 from agent.research_plan import ResearchPlanner
 from agent.assistant_night import AssistantNight
+from agent import audit
 from agent.night import Night
 from agent import site
 from agent.config import INSTANCE
@@ -415,9 +416,15 @@ async def serve(settings, db: Database) -> None:
         deferred.pop("manager", None)
         return await manager.run() is not None
 
+    async def audit_step() -> bool:   # once a week: what contradicts itself or has passed becomes points (agent/audit.py)
+        forced = bool(await db.kv_get("night.force_audit"))   # deploy/audax night audit
+        await db.kv_set("night.force_audit", None)
+        return await audit.run(db, gate, settings, settings.owner or "ägaren", datetime.now(ZoneInfo(settings.timezone)), forced)
+
     night = Night(
         settings, db,
-        [("assistant", assistant_step), ("director", director_step), ("researcher", researcher_step), ("manager", manager_step)],
+        [("assistant", assistant_step), ("director", director_step), ("researcher", researcher_step), ("manager", manager_step),
+         ("audit", audit_step)],
         paused=lambda: gate.paused_until(Priority.MANAGER) is not None,
         held_since=lambda t: gate.last_hold >= t,
     )
