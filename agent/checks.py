@@ -5,6 +5,9 @@ to be shelved "until it is confirmed", and nobody was asked to confirm it: a mee
 weeks with its date one page away. Now triage or the desk names what is unclear, and a short run reads the page and
 searches if needed. The finding comes back to the desk with what was confirmed, once: what is still unclear goes out
 said as unclear (the `unsure` feature), or is dropped with a reason.
+
+The check reads the owner's profile too (Dec): without it, what the finding asks of the owner (a finished upper
+secondary school, a language, a place) went out as unclear and the message asked them what they had already said.
 """
 
 from __future__ import annotations
@@ -43,6 +46,11 @@ What triage wrote: {body}
 Address: {url}
 Must know at the latest: {latest}
 What is unclear: {unclear}
+
+What Audax already knows about {owner} (their profile, from what they said and what was seen). What it settles about
+{owner} themselves (what they have done, can, have, where they live) is not unclear: answer it from here, with the
+belief's id, and don't leave it for them to be asked. What it doesn't settle stays unclear.
+{profile}
 """
 
 
@@ -58,10 +66,13 @@ async def check(db, gate, settings, web, row, owner: str, today: str) -> bool:
     from agent.schedule import utc_iso
     from agent.tools import TurnContext, build_web_tools
 
+    from agent.beliefs import profile_text
+
     unclear = needs(row)
     servers, names = build_web_tools(web, TurnContext()) if web else ({}, [])
     prompt = PROMPT.format(owner=owner, today=today, title=row["title"], body=row["body"], url=row["url"] or "(none)", unclear=unclear,
-                           latest=timing.show(row, settings.timezone))
+                           latest=timing.show(row, settings.timezone),
+                           profile=await profile_text(db, owner, settings.timezone))
     try:
         result = await gate.run(ClaudeTask(kind="check", prompt=prompt, priority=Priority.URGENT, model=settings.models.dispatcher,
                                            allowed_tools=["WebSearch", *names], mcp_servers=servers, output_schema=SCHEMA, max_turns=12))

@@ -18,7 +18,7 @@ from claude_agent_sdk import tool
 from agent.db import Database
 from agent.forms import CREATE, FORMS, FormError
 from agent.items import Items, parse_ref, ref
-from agent.tools import TurnContext, _text, create_sdk_mcp_server
+from agent.tools import TurnContext, _refused, _text, create_sdk_mcp_server
 
 SERVER = "office"
 NAMES = [f"mcp__{SERVER}__{n}" for n in ("forms", "find", "read", "create", "update", "link")]   # without text
@@ -77,7 +77,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
                                      parent=item_id(args["parent"]) if args.get("parent") else None, owner=args.get("owner"),
                                      text=args.get("words"), order="updated_at DESC", limit=min(int(args.get("limit") or 40), 100))
         except FormError as e:
-            return _text(f"[internal] {e}")
+            return _refused(f"[internal] {e}")
         return _text("\n".join(Items.line(i) for i in found) or "[internal] Nothing found.")
 
     @tool("read", "Everything about one item: its fields, source, what it serves and holds, its links and its history.",
@@ -86,7 +86,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
         try:
             text = await items.describe(item_id(args["id"]))
         except FormError as e:
-            return _text(f"[internal] {e}")
+            return _refused(f"[internal] {e}")
         return _text(text or "[internal] No such item.")
 
     @tool(
@@ -109,7 +109,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
                 parent=item_id(args["parent"]) if args.get("parent") else None, data=_obj(args.get("fields")), source=_obj(args.get("source")),
                 review_at=args.get("review_at"), valid_until=args.get("valid_until"), note=args.get("note"), check_rights=True)
         except FormError as e:
-            return _text(f"[internal] Not created: {e}")
+            return _refused(f"[internal] Not created: {e}")
         item = await items.get(new)
         touched(new, item["form"])
         from agent.lessons import tried_before
@@ -137,7 +137,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
                 data=_obj(args.get("fields")), source=_obj(args.get("source")), review_at=args.get("review_at"),
                 valid_until=args.get("valid_until"), note=args.get("note"), check_rights=True)
         except FormError as e:
-            return _text(f"[internal] Not changed: {e}")
+            return _refused(f"[internal] Not changed: {e}")
         item = await items.get(n)
         touched(n, item["form"])
         return _text(f"[internal] {Items.line(item)}" + (f" (changed: {', '.join(changed)})" if changed else " (nothing changed)"))
@@ -154,7 +154,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
             a, b = item_id(args["from"]), item_id(args["to"])
             await items.link(a, b, args["relation"].strip(), role)
         except FormError as e:
-            return _text(f"[internal] Not linked: {e}")
+            return _refused(f"[internal] Not linked: {e}")
         return _text(f"[internal] Linked {ref(await items.get(a))} —{args['relation']}→ {ref(await items.get(b))}")
 
     @tool(
@@ -185,7 +185,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
                       "context": args.get("context")},
                 note="vill veta", check_rights=True)
         except FormError as e:
-            return _text(f"[internal] Not registered: {e}")
+            return _refused(f"[internal] Not registered: {e}")
         touched(qid, "question")
         q = await items.get(qid)
         then = {"owner": "The Assistant asks it when it fits.", "world": "Researcher is on it now.",
@@ -220,7 +220,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
                     return _text(f"[internal] {'Stopped following' if ok else 'You did not follow'} the question {args['name']}.")
                 found = await threads.follow_question(db, role, args["name"], _obj(args.get("question")) or {}, args["why"])
             except (ValueError, FormError) as e:
-                return _text(f"[internal] Not saved: {e}")
+                return _refused(f"[internal] Not saved: {e}")
             return _text(f"[internal] Following the question {args['name']}. It finds now:\n{found}")
         try:
             if not args.get("id"):
@@ -236,7 +236,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
                 raise FormError("give when you mean to look at it again")
             await threads.follow(db, role, n, args["when"].strip(), args["why"])
         except FormError as e:
-            return _text(f"[internal] Not followed: {e}")
+            return _refused(f"[internal] Not followed: {e}")
         return _text(f"[internal] Following {ref(item)} until {args['when']}.")
 
     @tool(
@@ -261,14 +261,14 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
 
         raw = str(args["id"]).strip().lstrip("#").upper().lstrip("D")
         if not raw.isdigit():
-            return _text(f"[internal] Not answered: not a point: {args['id']!r} (points read D12)")
+            return _refused(f"[internal] Not answered: not a point: {args['id']!r} (points read D12)")
         try:
             if args["decision"] == "lesson" and not (args.get("lesson") or "").strip():
                 raise ValueError("decision lesson needs the lesson itself")
             p = await docket.answer(db, role, int(raw), args["decision"], args.get("note") or "", args.get("later"),
                                   args.get("off"))
         except ValueError as e:
-            return _text(f"[internal] Not answered: {e}")
+            return _refused(f"[internal] Not answered: {e}")
         extra = ""
         if args["decision"] == "lesson":
             lid = await learn(db, memory, role, args["lesson"], json.loads(p["refs"] or "[]"))
@@ -284,7 +284,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
         try:
             text = await threads.thread(db, item_id(args["id"]))
         except FormError as e:
-            return _text(f"[internal] {e}")
+            return _refused(f"[internal] {e}")
         return _text(text or "[internal] No such item.")
 
     tools = [forms, find, read, create, update, link, find_out, follow, answer, thread]
@@ -306,7 +306,7 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
             try:
                 return _text("[internal] " + texts.edit(memory, role, args["file"], args["section"], args.get("text")))
             except texts.TextError as e:
-                return _text(f"[internal] Not changed: {e}")
+                return _refused(f"[internal] Not changed: {e}")
 
         tools.append(text)
     return tools

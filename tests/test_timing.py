@@ -142,3 +142,16 @@ async def test_what_ages_is_judged_again_and_facts_made_when_due_are_not(db):
     await Items(db).create("belief", "Vill inte ha X", "assistant", kind="preference", source={"type": "owner", "quote": "inte X"})
     assert [r["id"] for r in await rejudge.stale(db, FakeMemory(), rows)] == [insight]
     assert nudge
+
+
+async def test_the_check_reads_what_the_owner_has_said_of_themselves(db, tmp_path):
+    from agent import checks
+
+    await Items(db).create("belief", "Har klarat alla kurser som krävs för behörighet", "chat", kind="fact",
+                           data={"area": "school"}, source={"type": "owner"})
+    c = await add_candidate(db, "opportunity", "Butikssäljare", "Kräver avslutad gymnasieutbildning", {"check": "krav?"}, url="https://x")
+    calls = []
+    d, _ = await make_dispatcher(db, tmp_path, {"confirmed": "x", "verdict": "keep", "why": "x"}, calls=calls)
+    row = await db.fetchone("SELECT * FROM candidates WHERE id = ?", (c,))
+    assert await checks.check(db, d.gate, d.settings, None, row, "Alex", "2026-10-12")
+    assert "Har klarat alla kurser som krävs för behörighet" in calls[-1].prompt and "is not unclear" in calls[-1].prompt

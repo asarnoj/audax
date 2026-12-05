@@ -73,6 +73,13 @@ def _text(t: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": t}]}
 
 
+def _refused(t: str) -> dict[str, Any]:
+    """A call the form or the rules turned down: marked as an error, so the role reads it as one and not as a receipt
+    (Dec: a role read "Not answered: …" as done, went on, and wrote that it had answered; 5 of 19 refusals in three
+    weeks were never put right)."""
+    return {"content": [{"type": "text", "text": t}], "is_error": True}
+
+
 def build_chat_tools(
     db: Database,
     turn: TurnContext,
@@ -289,7 +296,7 @@ def build_chat_tools(
                     await items.link(new, old, "supersedes", "assistant")
                     replaced.append(f"#U{old}")
         except FormError as e:
-            return _text(f"[internal] Not kept: {e}")
+            return _refused(f"[internal] Not kept: {e}")
         turn.refs.add(f"#U{new}")
         others = [b for b in await current(db, subject=args["subject"]) if b["id"] != new] if args.get("subject") else []
         return _text(
@@ -322,7 +329,7 @@ def build_chat_tools(
                 source={"type": "owner", "quote": args["words"], "message": turn.message_row_id},
                 note="oklart i samtalet")
         except FormError as e:
-            return _text(f"[internal] Not left: {e}")
+            return _refused(f"[internal] Not left: {e}")
         turn.refs.add(f"#Q{qid}")
         return _text(f"[internal] Left with Director as #Q{qid}. Don't promise {personalize('{owner}')} anything about it.")
 
@@ -351,7 +358,7 @@ def build_chat_tools(
                 data={"to": "world", "why": args["why"], "settles_it": args["settles_it"], **({"context": args["context"]} if args.get("context") else {})},
                 source={"type": "owner", "message": turn.message_row_id})
         except FormError as e:
-            return _text(f"[internal] Not sent: {e}")
+            return _refused(f"[internal] Not sent: {e}")
         turn.refs.add(f"#Q{qid}")
         return _text(personalize(
             f"[internal] Researcher is finding it out now (#Q{qid}); the answer goes to {{owner}} when it is ready. Tell them "
@@ -764,7 +771,7 @@ def _post_tools(posts: Posts, turn: TurnContext | None = None) -> list:
                                    note="ställd i samtalet")
                 return _text("[internal] Noted.")
         except FormError as e:
-            return _text(f"[internal] {e}")
+            return _refused(f"[internal] {e}")
         if turn is not None:
             turn.refs.add(f"#Q{n}")
         waker = type(posts).waker
@@ -869,7 +876,7 @@ def _post_tools(posts: Posts, turn: TurnContext | None = None) -> list:
             wid = await wanted.create(posts.db, args["asked"], "assistant", kind=kind,
                                       interpretation=args.get("interpretation", ""), missed_url=args.get("url", "") if kind == "miss" else "")
         except FormError as e:
-            return _text(f"[internal] {e}")
+            return _refused(f"[internal] {e}")
         if turn is not None:
             turn.refs.add(f"#J{wid}")
         if wanted.starter is not None:
