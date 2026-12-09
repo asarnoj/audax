@@ -271,3 +271,32 @@ async def test_a_point_counts_as_shown_when_a_run_with_it_starts_not_when_its_pr
 
     await ClaudeGate(db, tmp_path, runner=runner).run(ClaudeTask(kind="manager", prompt="intro\n" + prompt, priority=Priority.MANAGER))
     assert (await docket.get(db, pid))["shown"] == 1
+
+
+async def test_what_the_owner_goes_for_with_nothing_under_way_is_a_point_until_a_plan_moves(db):
+    """Omgång 18: the review showed what had passed or stalled, never what was missing."""
+    items = Items(db)
+    goal = await items.create("aim", "Betald sommarpraktik", "chat", kind="project", owner="director")
+    pursuit = await items.create("aim", "H&M internship", "chat", kind="pursuit", parent=goal, data={"deadline": "2027-03-03"})
+    done = await items.create("step", "Kartlägg praktik", "director", owner="researcher", parent=goal,
+                              data={"action": "research", "done_when": "en lista"}, review_at="2026-11-01")
+    await items.update(done, "researcher", status="done", data={"result": "tolv företag"}, note="klart")
+    resting = await items.create("aim", "Spel med brodern", "director", kind="project", owner="director")
+    today = date(2026, 12, 9)
+    assert await points.sweep_planless(db, "director", today) == 2
+    [p] = [p for p in await docket.open_points(db, "director", today) if p["kind"] == "planless" and f"#S{goal}" in p["title"]]
+    assert f"#S{pursuit}" in p["basis"] and "2027-03-03" in p["basis"] and "tolv företag" in p["basis"]
+    assert "what reaching it takes" in p["basis"]
+
+    [r] = [p for p in await docket.open_points(db, "director", today) if f"#S{resting}" in p["title"]]
+    await docket.answer(db, "director", r["id"], "kept", "vilar på ägarens ord")
+    await points.sweep_planless(db, "director", today)
+    assert not [p for p in await docket.open_points(db, "director", today) if f"#S{resting}" in p["title"]]   # kept: not again
+
+    step = await items.create("step", "Fråga om portfolion", "director", owner="assistant", parent=pursuit,
+                              data={"action": "ask_owner", "done_when": "svar"}, review_at="2026-12-12")
+    await points.sweep_planless(db, "director", today)
+    assert not [p for p in await docket.open_points(db, "director", today) if f"#S{goal}" in p["title"]]   # a step under it: resolved
+    await items.update(step, "assistant", status="done", note="frågat")
+    await points.sweep_planless(db, "director", today)
+    assert [p for p in await docket.open_points(db, "director", today) if f"#S{goal}" in p["title"]]   # nothing under way again

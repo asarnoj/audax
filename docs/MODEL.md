@@ -109,6 +109,7 @@ All kommunikation mellan rollerna går genom en central postlogg (#P). Varje rol
   - **en rad i en roll texter hänvisar** till en uppfattning eller till något avslutat: raden ställs bredvid det den hänvisar till, och ägaren av texten avgör om den säger samma sak. En avstämd rad frågas inte igen förrän den ändras;
   - **något avslutas** (ett experiment avgörs, ett mål eller uppdrag tar slut, en regel eller bevakning stryks, en efterlysning avslutas, ett rapporterat fel löses): vad lärde vi oss?
   - **ett fält har vuxit förbi sin storlek**: skriv om till hur det står nu.
+  - **ett aktivt mål eller projekt har inget på gång** (omgång 18): inget öppet steg eller experiment under det, eller under det som ligger under det. Rollen gör planen: vad som krävs för att nå målet och hur lång tid förberedelsen tar, vad ägaren redan har (det som är okänt blir en fråga), och vad som måste börja när, räknat bakåt från datumen. Planen skrivs som steg. Granskningen visade förut bara det som passerat eller stannat, aldrig det som saknades (9 dec: en ägares praktik-, inkomst- och residensmål stod en månad utan steg). Arbete inom kontoret kräver inget av ägaren, så en tyst ägare är inget skäl att vänta. Ett `behållet` (målet behöver ingen plan nu) gäller i 30 dagar, så länge inget under målet ändras.
 
 ## Schemat (Managers)
 

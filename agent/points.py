@@ -1,6 +1,6 @@
 """Where the points to decide come from (agent/docket.py, instance/granskning/2026-11-12-omgang-16-kunskapen.md).
 
-The code raises a point where something happens that a role must take a stand on. Four kinds, all general:
+The code raises a point where something happens that a role must take a stand on. All general:
 
 - failing: a watched entry can't be read (raised and resolved by agent/watching.py).
 - aging: the owner's own words changed while a role has work that acts on their behalf (missions, watches, rules,
@@ -15,6 +15,8 @@ The code raises a point where something happens that a role must take a stand on
   What was learned is asked for while it is fresh; the answer becomes a lesson (agent/lessons.py) or "nothing new".
 - oversized: a field has grown past its form's size, history kept in what should say where it stands. The role
   writes where it stands; the old text is kept in the item's history.
+- planless: an active goal or project has nothing under way beneath it. What it takes and what comes next is the
+  role's to work out (omgång 18).
 """
 
 from __future__ import annotations
@@ -300,6 +302,77 @@ async def sweep_stale(db: Database, role: str, today: date | None = None) -> int
                 f"{fields}\n\n" + "\n".join(f"- {x}" for x in lines) + "\nWrite the next step as it stands now (update, with a note; "
                 "the old text is kept in the history) and answer 'changed', or answer 'kept' if it holds as written.", sig)
             raised += 1
+    return raised
+
+
+# --- what the owner goes for, without a plan ---------------------------------------------------
+
+OPEN_WORK = ("planned", "doing", "waiting", "running", "evaluating")   # a step or an experiment still under way
+NEW_PLANLESS = 3
+PLAN_QUIET = 30   # days a 'kept' stands while nothing under the aim changes
+
+
+async def _under(db: Database, aim_id: int) -> list[dict]:
+    """Everything under an aim, and under the aims under it."""
+    out, todo, seen = [], [aim_id], set()
+    while todo:
+        pid = todo.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        for child in await Items(db).find(parent=pid, limit=500):
+            out.append(child)
+            if child["form"] == "aim":
+                todo.append(child["id"])
+    return out
+
+
+def _dated(item: dict) -> str:
+    return Items.line(item) + "".join(f" · {k} {item[k]}" for k in ("deadline", "remind_at", "next_step") if item.get(k))
+
+
+async def sweep_planless(db: Database, role: str, today: date | None = None) -> int:
+    """Before a role's run: an active goal or project with nothing under way beneath it becomes a point. The review
+    showed what had passed or stalled, never what was missing (9 Dec: an owner's internship, income and residency aims
+    had stood a month with no step and empty notes, while the finding that said an application needs a portfolio a
+    month ahead went only to timing). The code sees that nothing moves; what it takes and what comes next is the
+    role's judgement. Answered 'kept', it is not asked again while nothing under the aim changes."""
+    today = today or date.today()
+    raised = 0
+    for aim in await Items(db).find("aim", kind=AIM_KINDS, status="active", limit=200):
+        if owner_of(aim) != role:
+            continue
+        key = f"plan:{aim['id']}"
+        under = await _under(db, aim["id"])
+        if any(i["form"] in ("step", "experiment") and i["status"] in OPEN_WORK for i in under):
+            await docket.resolve(db, key, "något är på gång under det", role)
+            continue
+        ahead = [i for i in under if i["form"] == "aim" and i["status"] not in FORMS["aim"].closed]
+        sig = sorted({ref(i) for i in ahead} | ({str(aim["deadline"])} if aim.get("deadline") else set()))
+        if await db.fetchone("SELECT 1 FROM docket WHERE key = ? AND status = 'answered' AND decision IN ('kept', 'nothing') "
+                             "AND refs = ? AND answered_at >= datetime('now', ?)", (key, json.dumps(sig), f"-{PLAN_QUIET} days")):
+            continue
+        if not await db.fetchone("SELECT 1 FROM docket WHERE key = ? AND status = 'open'", (key,)) and raised >= NEW_PLANLESS:
+            continue
+        done = [i for i in under if i["form"] == "step" and i["status"] == "done"]
+        done.sort(key=lambda i: i.get("updated_at") or "", reverse=True)
+        parts = [_dated(aim)] + [f"{k}: {aim[k]}" for k in ("why", "about") if aim.get(k)]
+        if ahead:
+            parts.append("Open under it:\n" + "\n".join(f"- {_dated(i)}" for i in ahead))
+        if done:
+            parts.append("Done under it, latest first:\n" + "\n".join(
+                f"- {Items.line(i)}" + (f" · {i['result'][:160]}" if i.get("result") else "") for i in done[:3]))
+        parts.append(
+            "Nothing under it is under way: no open step or experiment. Make its plan: what reaching it takes (what has to "
+            "be made, gathered or learned first, and how long each takes to prepare), what the owner already has of it (the "
+            "profile; what isn't known is a question, or a step that asks), and, from the dates ahead, what must start when. "
+            "Write that in the aim (about, next_step) and the plan as steps under it, each with an owner, a date and what "
+            "counts as done. Work inside the office (research, check, decide) asks nothing of the owner, so a quiet owner "
+            "is no reason to wait. Then answer 'changed'. If it needs no plan now (something the owner keeps to themselves, "
+            "or rests by their own word), answer 'kept' with why: it isn't asked again while nothing under it changes.")
+        await docket.raise_point(db, role, key, "planless", f"{ref(aim)} {aim['title'][:70]}: inget är på gång",
+                                 "\n\n".join(parts), sig, persists=True)
+        raised += 1
     return raised
 
 
