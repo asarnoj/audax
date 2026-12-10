@@ -122,7 +122,7 @@ async def goals_for(db: Database, mission: str, text: str) -> str:
         str(r.get(k) or "") for k in ("why", "about", "next_step")))]
     served += [a for a in named if a["id"] not in {r["id"] for r in served}]
     out = [f"{ref(r)} {r['title']}" + (f" ({r['status']})" if r["kind"] not in GOAL_KINDS else "") + "".join(
-        f"\n  {label}: {r[k]}" for k, label in (("why", "Varför"), ("about", "Om"), ("next_step", "Nästa")) if r.get(k)) for r in served]
+        f"\n  {label}: {r[k]}" for k, label in (("why", "Varför"), ("about", "Om"), ("next_step", "Nästa"), ("takes", "Kräver")) if r.get(k)) for r in served]
     rest = [r for r in rows if r["id"] not in {x["id"] for x in served}]
     if rest:
         out.append(("Other goals:\n" if served else "") + "\n".join(f"- {ref(r)} {r['title']}" for r in rest))

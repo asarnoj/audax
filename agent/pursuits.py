@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from agent.db import Database
+from agent.forms import takes
 from agent.items import Items
 from agent.pipeline.outbox import add_candidate
 from agent.prompts import personalize
@@ -223,9 +224,13 @@ class Pursuits:
             if notes:
                 out += [" " * len(indent) + "  " + text for text in (
                     (f"Varför: {r['why']}" if r.get("why") else ""), (f"Nästa: {r['next_step']}" if r.get("next_step") else ""),
-                    *(r.get("about") or "").strip().splitlines()) if text.strip()]
-            elif r.get("next_step"):
-                out[0] += f" · nästa: {r['next_step']}"
+                    *(r.get("about") or "").strip().splitlines(),
+                    *(f"Kräver: {x}" for x in (r.get("takes") or "").strip().splitlines())) if text.strip()]
+            else:
+                if r.get("next_step"):
+                    out[0] += f" · nästa: {r['next_step']}"
+                if lacking := lacks(r):
+                    out[0] += f" · saknas: {lacking}"
             return out
 
         lines: list[str] = []
@@ -267,6 +272,17 @@ class Pursuits:
 def _role(by: str) -> str:
     """Who changed it, as a role: the chat and a reaction are the Assistant recording the owner's words."""
     return "assistant" if by in ("chat", "reaction") else by
+
+
+def lacks(aim: dict) -> str:
+    """What an aim takes that the owner doesn't have, or isn't known to have, on one line: the one-line views carry
+    it, so whoever answers the owner knows that an application needs its portfolio first."""
+    try:
+        needs = takes(aim.get("takes"))
+    except ValueError:
+        return ""
+    return ", ".join(f"{n.what} ({'har inte' if n.has == 'nej' else n.has}" + (f", före {n.before}" if n.before else "") + ")"
+                     for n in needs if n.has != "ja")
 
 
 async def judged_against(db: Database, memory, tz: str) -> str:

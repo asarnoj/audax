@@ -13,6 +13,7 @@ shown to the owner.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -32,7 +33,7 @@ class FormError(ValueError):
 @dataclass(frozen=True)
 class Field:
     name: str
-    type: str = "text"   # text | date | datetime | int | url | bool | enum
+    type: str = "text"   # text | date | datetime | int | url | bool | enum | takes
     required: bool = False
     choices: tuple[str, ...] = ()
     help: str = ""
@@ -80,6 +81,9 @@ FORMS: dict[str, Form] = {f.name: f for f in (
             Field("why", help="Swedish: why it matters to the owner", max=400),
             Field("about", help="Swedish notes: a goal's what helps, what is noise and where it stands; an idea's content", max=900),
             Field("next_step", help="Swedish, short", max=250),
+            Field("takes", "takes", help="a goal's or project's prerequisites: one line per thing that has to be made, gathered "
+                  "or learned before it can be reached, as 'what · how long it takes to prepare · har: ja|nej|delvis|okänt · "
+                  "före: a date, an #id or -', e.g. 'Portfolio med 10 mönster · 4 veckor · har: okänt · före: #S12'", max=700),
             Field("deadline", "date"),
             Field("remind_at", "date", help="an opportunity not yet applied to: when a nudge would help most"),
             Field("organization"),
@@ -337,6 +341,52 @@ def oversized(item: dict) -> list[tuple[str, int, int]]:
             if f.max and item.get(f.name) and len(str(item[f.name])) > f.max]
 
 
+# --- what an aim takes (omgång 18) -------------------------------------------------------------
+
+UNITS = {"dag": 1, "dagar": 1, "day": 1, "days": 1, "vecka": 7, "veckor": 7, "week": 7, "weeks": 7,
+         "månad": 30, "månader": 30, "month": 30, "months": 30}
+HAS = {"ja": "ja", "yes": "ja", "nej": "nej", "no": "nej", "delvis": "delvis", "partly": "delvis", "okänt": "okänt", "unknown": "okänt"}
+TAKES_LINE = re.compile(
+    r"^(?P<what>.+?)\s*[·|]\s*(?P<n>\d+)\s*(?P<unit>[a-zåäö]+)\s*[·|]\s*(?:has|har)\s*:?\s*(?P<has>[a-zåäö]+)\s*[·|]\s*"
+    r"(?:before|före)\s*:?\s*(?P<before>\d{4}-\d\d-\d\d|#[A-Z]\d+|[-—])\s*$", re.I)
+
+
+@dataclass(frozen=True)
+class Need:
+    """One thing an aim takes: what, how many days it takes to prepare, whether the owner has it, and what it must be
+    ready before (a day, an item, or nothing known)."""
+    what: str
+    days: int
+    has: str
+    before: str | None
+
+    def line(self) -> str:
+        n, unit = (self.days // 30, ("månad", "månader")) if self.days >= 30 and self.days % 30 == 0 else \
+                  (self.days // 7, ("vecka", "veckor")) if self.days >= 7 and self.days % 7 == 0 else (self.days, ("dag", "dagar"))
+        return f"{self.what} · {n} {unit[n != 1]} · har: {self.has} · före: {self.before or '-'}"
+
+
+def takes(text: str | None) -> list[Need]:
+    """An aim's `takes`, line by line. Raises ValueError naming each line that doesn't read as the form says."""
+    out, bad = [], []
+    for raw in (text or "").splitlines():
+        line = raw.strip().lstrip("-•* ").strip()
+        if not line:
+            continue
+        m = TAKES_LINE.match(line)
+        unit = UNITS.get(m["unit"].lower()) if m else None
+        has = HAS.get(m["has"].lower()) if m else None
+        if not (m and unit and has):
+            bad.append(line[:80])
+            continue
+        before = m["before"] if m["before"] not in ("-", "—") else None
+        out.append(Need(m["what"].strip(), int(m["n"]) * unit, has, before.upper() if before and before.startswith("#") else before))
+    if bad:
+        raise ValueError("each line reads 'what · how long to prepare (N dagar|veckor|månader) · har: ja|nej|delvis|okänt · "
+                         "före: YYYY-MM-DD, #id or -'; these don't: " + " / ".join(repr(b) for b in bad))
+    return out
+
+
 def _value(f: Field, value):
     if f.type == "int":
         return int(value)
@@ -354,4 +404,6 @@ def _value(f: Field, value):
         if not str(value).startswith(("http://", "https://")):
             raise ValueError("must be a web address")
         return str(value)
+    if f.type == "takes":
+        return "\n".join(n.line() for n in takes(str(value)))
     return str(value).strip()

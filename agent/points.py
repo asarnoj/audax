@@ -15,8 +15,9 @@ The code raises a point where something happens that a role must take a stand on
   What was learned is asked for while it is fresh; the answer becomes a lesson (agent/lessons.py) or "nothing new".
 - oversized: a field has grown past its form's size, history kept in what should say where it stands. The role
   writes where it stands; the old text is kept in the item's history.
-- planless: an active goal or project has nothing under way beneath it. What it takes and what comes next is the
-  role's to work out (omgång 18).
+- planless: an active goal or project has no plan: what reaching it takes isn't written (its `takes`), nothing is
+  under way beneath it, or something it takes is unknown with nothing under way to find out. What it takes and what
+  comes next is the role's to work out (omgång 18); an answer that says it's handled is held to those three.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from datetime import date
 
 from agent import docket
 from agent.db import Database
-from agent.forms import FORMS, ROLES, oversized
+from agent.forms import FORMS, ROLES, oversized, takes
 from agent.items import Items, mentions, ref
 
 # What acts on the owner's behalf, per role, and so can be overtaken by their words.
@@ -331,12 +332,35 @@ def _dated(item: dict) -> str:
     return Items.line(item) + "".join(f" · {k} {item[k]}" for k in ("deadline", "remind_at", "next_step") if item.get(k))
 
 
+FINDS_OUT = ("ask_owner", "check", "research")   # the steps that settle what isn't known
+
+
+def plan_gaps(aim: dict, under: list[dict]) -> list[str]:
+    """What an active goal or project lacks of a plan, in words the role can act on; empty when it has one. A plan is
+    what reaching it takes, written so each thing can be counted back from (`takes`), and something under way."""
+    gaps = []
+    try:
+        needs = takes(aim.get("takes"))
+    except ValueError as e:   # written before the form held it
+        needs, gaps = [], [f"its `takes` doesn't read as the form says: {e}"]
+    moving = [i for i in under if i["form"] in ("step", "experiment") and i["status"] in OPEN_WORK]
+    if not needs and not gaps:
+        gaps.append("what reaching it takes isn't written: set its `takes`, one line per thing to make, gather or learn "
+                    "first, how long it takes to prepare, whether the owner has it, and what it must be ready before")
+    if not moving:
+        gaps.append("nothing under it is under way: no open step or experiment")
+    if (unknown := [n.what for n in needs if n.has == "okänt"]) and not any(i.get("action") in FINDS_OUT for i in moving):
+        gaps.append(f"what isn't known ({', '.join(unknown)}) has no open step that asks or finds out")
+    return gaps
+
+
 async def sweep_planless(db: Database, role: str, today: date | None = None) -> int:
-    """Before a role's run: an active goal or project with nothing under way beneath it becomes a point. The review
-    showed what had passed or stalled, never what was missing (9 Dec: an owner's internship, income and residency aims
-    had stood a month with no step and empty notes, while the finding that said an application needs a portfolio a
-    month ahead went only to timing). The code sees that nothing moves; what it takes and what comes next is the
-    role's judgement. Answered 'kept', it is not asked again while nothing under the aim changes."""
+    """Before a role's run: an active goal or project without a plan becomes a point. The review showed what had
+    passed or stalled, never what was missing (9 Dec: an owner's internship, income and residency aims had stood a
+    month with no step and empty notes, while the finding that said an application needs a portfolio a month ahead
+    went only to timing; 10 Dec: answered with one step each, and the portfolio named in the point never came up).
+    The code sees what is missing; what it takes and what comes next is the role's judgement. Answered 'kept', it is
+    not asked again while nothing under the aim changes."""
     today = today or date.today()
     raised = 0
     for aim in await Items(db).find("aim", kind=AIM_KINDS, status="active", limit=200):
@@ -344,8 +368,8 @@ async def sweep_planless(db: Database, role: str, today: date | None = None) -> 
             continue
         key = f"plan:{aim['id']}"
         under = await _under(db, aim["id"])
-        if any(i["form"] in ("step", "experiment") and i["status"] in OPEN_WORK for i in under):
-            await docket.resolve(db, key, "något är på gång under det", role)
+        if not (gaps := plan_gaps(aim, under)):
+            await docket.resolve(db, key, "planen finns och något är på gång", role)
             continue
         ahead = [i for i in under if i["form"] == "aim" and i["status"] not in FORMS["aim"].closed]
         sig = sorted({ref(i) for i in ahead} | ({str(aim["deadline"])} if aim.get("deadline") else set()))
@@ -356,24 +380,44 @@ async def sweep_planless(db: Database, role: str, today: date | None = None) -> 
             continue
         done = [i for i in under if i["form"] == "step" and i["status"] == "done"]
         done.sort(key=lambda i: i.get("updated_at") or "", reverse=True)
-        parts = [_dated(aim)] + [f"{k}: {aim[k]}" for k in ("why", "about") if aim.get(k)]
+        moving = [i for i in under if i["form"] in ("step", "experiment") and i["status"] in OPEN_WORK]
+        parts = [_dated(aim)]
+        parts.append(
+            "Missing: " + "; ".join(gaps) + ".\nMake its plan. First what reaching it takes: what has to be made, gathered "
+            "or learned before (an application's material, a skill, a document, a contact), how long each takes to "
+            "prepare, whether the owner has it (the profile; 'okänt' if it isn't known), and what it must be ready before "
+            "(the dates and opportunities below). That is its `takes` (update). Then, counting back from those dates, the "
+            "steps under it, each with an owner, a date and what counts as done, and one that asks or finds out what is "
+            "unknown; keep next_step to the nearest. Work inside the office (research, check, decide) asks nothing of the "
+            "owner, so a quiet owner is no reason to wait. Then answer 'changed': it is checked against the three. If it "
+            "needs no plan now (something the owner keeps to themselves, or rests by their own word), answer 'kept' with "
+            "why: it isn't asked again while nothing under it changes.")   # first: what follows is what a cap may cut
+        parts += [f"{k}: {aim[k]}" for k in ("why", "about") if aim.get(k)]
+        if aim.get("takes"):
+            parts.append("takes:\n" + aim["takes"])
         if ahead:
             parts.append("Open under it:\n" + "\n".join(f"- {_dated(i)}" for i in ahead))
+        if moving:
+            parts.append("Under way:\n" + "\n".join(f"- {Items.line(i)}" for i in moving))
         if done:
             parts.append("Done under it, latest first:\n" + "\n".join(
                 f"- {Items.line(i)}" + (f" · {i['result'][:160]}" if i.get("result") else "") for i in done[:3]))
-        parts.append(
-            "Nothing under it is under way: no open step or experiment. Make its plan: what reaching it takes (what has to "
-            "be made, gathered or learned first, and how long each takes to prepare), what the owner already has of it (the "
-            "profile; what isn't known is a question, or a step that asks), and, from the dates ahead, what must start when. "
-            "Write that in the aim (about, next_step) and the plan as steps under it, each with an owner, a date and what "
-            "counts as done. Work inside the office (research, check, decide) asks nothing of the owner, so a quiet owner "
-            "is no reason to wait. Then answer 'changed'. If it needs no plan now (something the owner keeps to themselves, "
-            "or rests by their own word), answer 'kept' with why: it isn't asked again while nothing under it changes.")
-        await docket.raise_point(db, role, key, "planless", f"{ref(aim)} {aim['title'][:70]}: inget är på gång",
+        await docket.raise_point(db, role, key, "planless", f"{ref(aim)} {aim['title'][:70]}: "
+                                 + ("inget är på gång" if any(g.startswith("nothing") for g in gaps) else "planen saknar delar"),
                                  "\n\n".join(parts), sig, persists=True)
         raised += 1
     return raised
+
+
+async def answer_holds(db: Database, point: dict) -> str | None:
+    """What a point's answer of handled ('done', 'changed', 'struck') claims, held against the items, for the kinds
+    where the code can tell; None when it holds or the kind has no check. A role that answers 'changed' with one step
+    for a plan (10 Dec) hears at once what is still missing, in the same run."""
+    if point["kind"] == "planless":
+        aim = await Items(db).get(int(point["key"].split(":", 1)[1]))
+        if aim and aim["status"] == "active" and aim["kind"] in AIM_KINDS:
+            return "; ".join(plan_gaps(aim, await _under(db, aim["id"]))) or None
+    return None
 
 
 async def resolve_fixed(db: Database, item: dict) -> None:

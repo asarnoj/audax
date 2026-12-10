@@ -133,7 +133,8 @@ async def render(db: Database, role: str, today: date | None = None, budget: int
 async def answer(db: Database, role: str, point_id: int, decision: str, note: str, later: str | None = None,
                  off: list[int] | None = None) -> dict:
     """The role's answer. 'later' needs a day; the point comes back then. A point with numbered lines needs `off`: the
-    numbers that do not hold, or none, and the decision must agree with it. Returns the point."""
+    numbers that do not hold, or none, and the decision must agree with it. An answer that says the matter is handled
+    is held against what it claims, where its kind can tell (agent/points.py answer_holds). Returns the point."""
     p = await get(db, point_id)
     if p is None or p["role"] != role:
         raise ValueError(f"D{point_id} is not one of your points")
@@ -156,6 +157,11 @@ async def answer(db: Database, role: str, point_id: int, decision: str, note: st
         if not off and decision in ("changed", "struck"):
             raise ValueError(f"'{decision}' says something did not hold: name its numbers in `off`")
         note = f"Håller inte: {', '.join(map(str, off)) or 'ingen'}. {note.strip()}"
+    if decision in FIXED:
+        from agent.points import answer_holds   # each kind's own check of what its answer claims (agent/points.py)
+
+        if gap := await answer_holds(db, p):
+            raise ValueError(f"'{decision}' says D{point_id} is handled, but {gap}. Do that, then answer again")
     if decision == "later":
         try:
             day = date.fromisoformat((later or "")[:10])

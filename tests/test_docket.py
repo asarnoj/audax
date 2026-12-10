@@ -293,10 +293,40 @@ async def test_what_the_owner_goes_for_with_nothing_under_way_is_a_point_until_a
     await points.sweep_planless(db, "director", today)
     assert not [p for p in await docket.open_points(db, "director", today) if f"#S{resting}" in p["title"]]   # kept: not again
 
-    step = await items.create("step", "Fråga om portfolion", "director", owner="assistant", parent=pursuit,
-                              data={"action": "ask_owner", "done_when": "svar"}, review_at="2026-12-12")
+    with pytest.raises(ValueError, match="takes"):   # one step is not a plan: told at once what is missing
+        await docket.answer(db, "director", p["id"], "changed", "lade ett steg")
+    await items.update(goal, "director", data={"takes": f"Portfolio med 10 mönster · 4 veckor · har: okänt · före: #S{pursuit}"})
+    step = await items.create("step", "Skissa portfolion", "director", owner="director", parent=pursuit,
+                              data={"action": "other", "done_when": "utkast"}, review_at="2026-12-12")
+    with pytest.raises(ValueError, match="Portfolio med 10 mönster"):   # unknown, and nothing finds out
+        await docket.answer(db, "director", p["id"], "changed", "plan och steg")
+    ask = await items.create("step", "Fråga om portfolion", "director", owner="assistant", parent=pursuit,
+                             data={"action": "ask_owner", "done_when": "svar"}, review_at="2026-12-12")
+    await docket.answer(db, "director", p["id"], "changed", "plan, steg och en fråga")
     await points.sweep_planless(db, "director", today)
-    assert not [p for p in await docket.open_points(db, "director", today) if f"#S{goal}" in p["title"]]   # a step under it: resolved
-    await items.update(step, "assistant", status="done", note="frågat")
+    assert not [p for p in await docket.open_points(db, "director", today) if f"#S{goal}" in p["title"]]   # a plan: none
+    for i in (step, ask):
+        await items.update(i, "director" if i == step else "assistant", status="done", note="klart")
     await points.sweep_planless(db, "director", today)
-    assert [p for p in await docket.open_points(db, "director", today) if f"#S{goal}" in p["title"]]   # nothing under way again
+    [again] = [p for p in await docket.open_points(db, "director", today) if f"#S{goal}" in p["title"]]   # nothing under way again
+    assert "Portfolio med 10 mönster" in again["basis"] and "inget är på gång" in again["title"]
+    assert again["basis"].index("Missing: nothing under it") < again["basis"].index("Done under it")   # before what a cap may cut
+
+
+async def test_what_an_aim_takes_reads_as_its_form_says_and_shows_where_the_owner_is_answered(db):
+    """Omgång 18: what reaching an aim takes has its own field, in a form the code can count back from."""
+    from agent.forms import FormError, takes
+    from agent.pursuits import Pursuits
+
+    items = Items(db)
+    goal = await items.create("aim", "Sommarpraktik", "director", kind="project", owner="director")
+    with pytest.raises(FormError, match="these don't"):
+        await items.update(goal, "director", data={"takes": "en portfolio, ungefär en månad"})
+    await items.update(goal, "director", data={"takes": "- Portfolio | 1 month | has: unknown | before: 2027-01-05\nCV · 3 dagar · har: ja · före: -"})
+    aim = await items.get(goal)
+    assert aim["takes"] == "Portfolio · 1 månad · har: okänt · före: 2027-01-05\nCV · 3 dagar · har: ja · före: -"
+    [n, _] = takes(aim["takes"])
+    assert (n.days, n.has, n.before) == (30, "okänt", "2027-01-05")
+    short = await Pursuits(db).overview(notes=False)
+    assert "saknas: Portfolio (okänt, före 2027-01-05)" in short and "CV" not in short   # what the owner has isn't news
+    assert "Kräver: CV" in await Pursuits(db).overview()

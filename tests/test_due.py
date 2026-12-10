@@ -25,7 +25,8 @@ async def db(tmp_path):
 
 async def plan(db):
     items = Items(db)
-    goal = await items.create("aim", "Medgrundare före jul", "director", kind="goal", data={"deadline": "2026-12-10"})
+    goal = await items.create("aim", "Medgrundare före jul", "director", kind="goal",
+                              data={"deadline": "2026-12-10", "takes": "En medgrundare att träffa · 2 veckor · har: nej · före: 2026-12-10"})
     research = await items.create("step", "Kolla att Collide går att gå på som individ", "director", owner="researcher", parent=goal,
                                   review_at="2026-10-20", data={"action": "research", "done_when": "Datum, länk, svar"})
     tell = await items.create("step", "Ta upp planen med Alex", "director", owner="assistant", parent=goal,
