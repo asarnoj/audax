@@ -160,7 +160,7 @@ async def answer(db: Database, role: str, point_id: int, decision: str, note: st
     if decision in FIXED:
         from agent.points import answer_holds   # each kind's own check of what its answer claims (agent/points.py)
 
-        if gap := await answer_holds(db, p):
+        if gap := await answer_holds(db, p, off or []):
             raise ValueError(f"'{decision}' says D{point_id} is handled, but {gap}. Do that, then answer again")
     if decision == "later":
         try:
@@ -173,6 +173,19 @@ async def answer(db: Database, role: str, point_id: int, decision: str, note: st
         await db.execute("UPDATE docket SET status = 'answered', decision = ?, answer = ?, answered_at = datetime('now'), "
                          "updated_at = datetime('now') WHERE id = ?", (decision, note.strip(), point_id))
     return await get(db, point_id)
+
+
+HELD = re.compile(r"^Håller inte: ([\d, ]+|ingen)\.")   # how answer() writes `off` into the note
+
+
+def held_lines(point: dict) -> list[str]:
+    """Of an answered point with numbered lines, the refs of the lines its answer said hold (refs are in the order of
+    the lines). Nothing for a point without numbered lines, or one answered 'later'."""
+    m = HELD.match(point.get("answer") or "")
+    if not m:
+        return []
+    off = {int(x) for x in re.findall(r"\d+", m.group(1))}
+    return [r for i, r in enumerate(json.loads(point.get("refs") or "[]"), 1) if i not in off]
 
 
 async def unanswered(db: Database) -> str:

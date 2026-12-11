@@ -58,6 +58,7 @@ async def sweeps(db: Database, role: str, now: datetime, memory=None) -> None:
     await points.sweep_oversized(db, role)
     await points.sweep_stale(db, role, now.date())
     await points.sweep_planless(db, role, now.date())
+    await points.sweep_timing(db, role, now.date())
     if memory is not None:
         await freshness.cite_points(db, memory, role)
     if role == "researcher":

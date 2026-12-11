@@ -25,7 +25,6 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from agent.db import Database
-from agent.forms import takes
 from agent.items import Items
 from agent.pipeline.outbox import add_candidate
 from agent.prompts import personalize
@@ -208,6 +207,9 @@ class Pursuits:
         )
         rows = [r for r in rows if ideas or r["kind"] != "idea"]
         is_open = {r["id"] for r in rows if r["status"] in OPEN}
+        from agent.points import counted
+
+        needs = {r["id"]: await counted(self.db, r) for r in rows if r.get("takes") and r["id"] in is_open}
 
         def line(r) -> str:
             return (
@@ -225,11 +227,12 @@ class Pursuits:
                 out += [" " * len(indent) + "  " + text for text in (
                     (f"Varför: {r['why']}" if r.get("why") else ""), (f"Nästa: {r['next_step']}" if r.get("next_step") else ""),
                     *(r.get("about") or "").strip().splitlines(),
-                    *(f"Kräver: {x}" for x in (r.get("takes") or "").strip().splitlines())) if text.strip()]
+                    *(f"Kräver: {n.line()}" + (f" · börja senast {start}" if start else " · inget datum att räkna från" if n.before else "")
+                      for n, _, start in needs.get(r["id"], []))) if text.strip()]
             else:
                 if r.get("next_step"):
                     out[0] += f" · nästa: {r['next_step']}"
-                if lacking := lacks(r):
+                if lacking := lacks(needs.get(r["id"], [])):
                     out[0] += f" · saknas: {lacking}"
             return out
 
@@ -274,15 +277,12 @@ def _role(by: str) -> str:
     return "assistant" if by in ("chat", "reaction") else by
 
 
-def lacks(aim: dict) -> str:
-    """What an aim takes that the owner doesn't have, or isn't known to have, on one line: the one-line views carry
-    it, so whoever answers the owner knows that an application needs its portfolio first."""
-    try:
-        needs = takes(aim.get("takes"))
-    except ValueError:
-        return ""
-    return ", ".join(f"{n.what} ({'har inte' if n.has == 'nej' else n.has}" + (f", före {n.before}" if n.before else "") + ")"
-                     for n in needs if n.has != "ja")
+def lacks(needs: list) -> str:
+    """What an aim takes that the owner doesn't have, or isn't known to have, on one line, with the day to start: the
+    one-line views carry it, so whoever answers the owner knows that an application needs its portfolio first, and
+    from when."""
+    return ", ".join(f"{n.what} ({'har inte' if n.has == 'nej' else n.has}" + (f", börja senast {start}" if start else "") + ")"
+                     for n, _, start in needs if n.has != "ja")
 
 
 async def judged_against(db: Database, memory, tz: str) -> str:

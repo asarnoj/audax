@@ -18,17 +18,20 @@ The code raises a point where something happens that a role must take a stand on
 - planless: an active goal or project has no plan: what reaching it takes isn't written (its `takes`), nothing is
   under way beneath it, or something it takes is unknown with nothing under way to find out. What it takes and what
   comes next is the role's to work out (omgång 18); an answer that says it's handled is held to those three.
+- timing: an aim with a plan whose first step comes after something it takes must start (its 'före' less how long it
+  takes to prepare). Each such line is judged on its own, and asked about twice at most: when the plan is made, and
+  when the day to start comes. A 'före' that has passed or closed is stale's; one without a date isn't counted yet.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from agent import docket
 from agent.db import Database
-from agent.forms import FORMS, ROLES, oversized, takes
+from agent.forms import FORMS, ROLES, Need, oversized, takes
 from agent.items import Items, mentions, ref
 
 # What acts on the owner's behalf, per role, and so can be overtaken by their words.
@@ -230,7 +233,7 @@ async def sweep_oversized(db: Database, role: str) -> int:
 
 # --- stale next steps ------------------------------------------------------------------------
 
-FORWARD = ("next_step", "after", "done_when")   # the fields that say what comes next
+FORWARD = ("next_step", "after", "done_when", "takes")   # the fields that say what comes next; `takes` line by line
 STALE_FORMS = ("aim", "step", "experiment", "question", "wanted")
 NEW_STALE = 5
 MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "maj": 5, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "okt": 10, "oct": 10,
@@ -260,22 +263,27 @@ def days_in(text: str, today: date) -> list[date]:
 
 
 async def passed_in(db: Database, item: dict, today: date) -> tuple[list[str], list[str]]:
-    """What an item's next step names that has passed: (signature, lines in words)."""
+    """What an item's next step names that has passed: (signature, lines in words). What an aim takes is read line
+    by line, for each line points forward on its own."""
     sig, lines = [], []
     for field in FORWARD:
-        text = item.get(field)
-        if not text:
-            continue
-        for form, n in sorted(mentions(text)):
-            other = await Items(db).get(n)
-            if other and other["form"] == form and other["status"] in FORMS[form].closed:
-                sig.append(ref(other))
-                lines.append(f"{ref(other)} är {other['status']}: {other['title'][:90]}")
-        days = sorted(set(days_in(text, today)))
-        if days and max(days) < today:   # every day it names has passed (one still ahead: the step still points forward)
-            sig.append(max(days).isoformat())
-            lines.append(f"{max(days):%-d %b} har passerat, och inget datum framåt")
+        for text in (item.get(field) or "").splitlines() if field == "takes" else [item.get(field)]:
+            if text:
+                await _passed(db, text, today, sig, lines)
     return sig, lines
+
+
+async def _passed(db: Database, text: str, today: date, sig: list[str], lines: list[str]) -> None:
+    """What one text names that has closed or passed, added to sig and lines."""
+    for form, n in sorted(mentions(text)):
+        other = await Items(db).get(n)
+        if other and other["form"] == form and other["status"] in FORMS[form].closed:
+            sig.append(ref(other))
+            lines.append(f"{ref(other)} är {other['status']}: {other['title'][:90]}")
+    days = sorted(set(days_in(text, today)))
+    if days and max(days) < today:   # every day it names has passed (one still ahead: the step still points forward)
+        sig.append(max(days).isoformat())
+        lines.append(f"{max(days):%-d %b} har passerat, och inget datum framåt")
 
 
 async def sweep_stale(db: Database, role: str, today: date | None = None) -> int:
@@ -300,7 +308,7 @@ async def sweep_stale(db: Database, role: str, today: date | None = None) -> int
             fields = "\n".join(f"{f}: {item[f]}" for f in FORWARD if item.get(f))
             await docket.raise_point(
                 db, role, key, "stale", f"Nästa steg i {ref(item)} {item['title'][:70]} hänvisar till det som passerat",
-                f"{fields}\n\n" + "\n".join(f"- {x}" for x in lines) + "\nWrite the next step as it stands now (update, with a note; "
+                f"{fields}\n\n" + "\n".join(f"- {x}" for x in lines) + "\nWrite each field as it stands now (update, with a note; "
                 "the old text is kept in the history) and answer 'changed', or answer 'kept' if it holds as written.", sig)
             raised += 1
     return raised
@@ -404,19 +412,132 @@ async def sweep_planless(db: Database, role: str, today: date | None = None) -> 
                 f"- {Items.line(i)}" + (f" · {i['result'][:160]}" if i.get("result") else "") for i in done[:3]))
         await docket.raise_point(db, role, key, "planless", f"{ref(aim)} {aim['title'][:70]}: "
                                  + ("inget är på gång" if any(g.startswith("nothing") for g in gaps) else "planen saknar delar"),
-                                 "\n\n".join(parts), sig, persists=True)
+                                 "\n\n".join(parts), sig, due=aim.get("deadline"), persists=True)
         raised += 1
     return raised
 
 
-async def answer_holds(db: Database, point: dict) -> str | None:
+# --- what an aim takes, against its dates (omgång 18, C) ----------------------------------------
+
+DATED = {"aim": ("deadline",), "opportunity": ("deadline", "date"), "step": ("review_at",), "experiment": ("review_at",)}
+
+
+async def day_of(db: Database, before: str | None) -> date | None:
+    """The day a line's 'före' falls on: a date as written, or the date of the item it names (an aim's deadline, or
+    its opportunity's; an opportunity's deadline or day; a step's day). None when it names nothing dated, or
+    something closed (that is stale's)."""
+    if not before:
+        return None
+    if not before.startswith("#"):
+        return date.fromisoformat(before)
+    [(form, n)] = mentions(before) or [(None, 0)]
+    item = await Items(db).get(n) if n else None
+    if not item or item["form"] != form or item["status"] in FORMS[form].closed:
+        return None
+    if form == "aim" and not item.get("deadline") and item.get("opportunity"):
+        item = await Items(db).get(int(item["opportunity"])) or item
+    for k in DATED.get(item["form"], ()):
+        if item.get(k):
+            return date.fromisoformat(str(item[k])[:10])
+    return None
+
+
+async def counted(db: Database, aim: dict) -> list[tuple[Need, date | None, date | None]]:
+    """What an aim takes, each with the day it must be ready by and the day to start (that day less how long it takes
+    to prepare); None where it isn't dated."""
+    try:
+        needs = takes(aim.get("takes"))
+    except ValueError:
+        return []
+    out = []
+    for n in needs:
+        by = await day_of(db, n.before)
+        out.append((n, by, by - timedelta(days=n.days) if by else None))
+    return out
+
+
+async def late(db: Database, aim: dict, under: list[dict], today: date) -> list[tuple[str, str, date]]:
+    """The lines of an aim's plan that nothing under it reaches in time: (signature, line in words, day to start). A
+    line the owner has, or whose 'före' isn't dated or has passed, isn't counted. 'In time' is by dates alone: the
+    first step under way comes no later than the day to start; whether it is the right step is the role's to judge."""
+    days = [date.fromisoformat(str(i["review_at"])[:10]) for i in under
+            if i["form"] in ("step", "experiment") and i["status"] in OPEN_WORK and i.get("review_at")]
+    first = min(days) if days else None
+    out = []
+    for n, by, start in await counted(db, aim):
+        if n.has == "ja" or by is None or by < today or (first and first <= start):
+            continue
+        phase = "start" if start <= today else "plan"   # asked when the plan is made, and once more when the day comes
+        out.append((f"{n.what} · {start} · {phase}",
+                    f"{n.line()} → klart {by}, börja senast {start}" + (" (i dag eller passerat)" if phase == "start" else "")
+                    + (f"; första steget under målet: {first}" if first else "; inget steg under målet har ett datum"), start))
+    return out
+
+
+async def sweep_timing(db: Database, role: str, today: date | None = None) -> int:
+    """Before a role's run: an aim with a plan whose first step comes after something it takes must start becomes a
+    point, one numbered line per such thing (11 Dec: a CV due the next day, and the step that asks about it two days
+    later). A line judged to hold isn't asked again until its day to start comes, or the line changes."""
+    today = today or date.today()
+    raised = 0
+    aims = [a for a in await Items(db).find("aim", kind=AIM_KINDS, status="active", limit=200) if a.get("takes")]
+    for aim in aims:
+        if owner_of(aim) != role:
+            continue
+        key = f"time:{aim['id']}"
+        under = await _under(db, aim["id"])
+        held = set()
+        for p in await db.fetchall("SELECT * FROM docket WHERE key = ? AND status = 'answered'", (key,)):
+            held.update(docket.held_lines(dict(p)))
+        lines = [x for x in (await late(db, aim, under, today) if not plan_gaps(aim, under) else []) if x[0] not in held]
+        if not lines:
+            await docket.resolve(db, key, "det som krävs hinns med", role)
+            continue
+        steps = sorted((i for i in under if i["form"] in ("step", "experiment") and i["status"] in OPEN_WORK),
+                       key=lambda i: str(i.get("review_at") or ""))
+        same, mine = [], {by for _, by, _ in await counted(db, aim) if by}   # the same day elsewhere: prepared once
+        for other in aims:
+            if other["id"] != aim["id"]:
+                for n, by, _ in await counted(db, other):
+                    if by in mine and n.has != "ja":
+                        same.append(f"- {ref(other)}: {n.line()}")
+        basis = [
+            _dated(aim),
+            "Something it takes must start before anything under it happens. Judge each line on its own: is it under "
+            "way after all (say how), or does the plan change: a step under it dated no later than the day to start, or "
+            "the line itself (what the owner has, how long it takes, what it is for). Then answer 'changed', naming the "
+            "lines you changed in `off`, or 'kept' with [] if every line holds as it is: a line that holds isn't asked "
+            "again until its day to start comes.",
+            "\n".join(docket.numbered([x[1] for x in lines])),
+            "Under way under it:\n" + "\n".join(f"- {_dated(i)} · {i.get('review_at') or ''}" for i in steps),
+        ]
+        if same:
+            basis.append("The same day in other aims' plans:\n" + "\n".join(dict.fromkeys(same)))
+        await docket.raise_point(db, role, key, "timing", f"{ref(aim)} {aim['title'][:70]}: det som krävs hinns inte med",
+                                 "\n\n".join(basis), [x[0] for x in lines], due=min(x[2] for x in lines).isoformat(),
+                                 persists=True)
+        raised += 1
+    return raised
+
+
+async def answer_holds(db: Database, point: dict, off: list[int] | None = None) -> str | None:
     """What a point's answer of handled ('done', 'changed', 'struck') claims, held against the items, for the kinds
-    where the code can tell; None when it holds or the kind has no check. A role that answers 'changed' with one step
+    where the code can tell; None when it holds or the kind has no check. A timing line named as changed (`off`) must
+    reach in time now. A role that answers 'changed' with one step
     for a plan (10 Dec) hears at once what is still missing, in the same run."""
     if point["kind"] == "planless":
         aim = await Items(db).get(int(point["key"].split(":", 1)[1]))
         if aim and aim["status"] == "active" and aim["kind"] in AIM_KINDS:
             return "; ".join(plan_gaps(aim, await _under(db, aim["id"]))) or None
+    if point["kind"] == "timing" and off:
+        aim = await Items(db).get(int(point["key"].split(":", 1)[1]))
+        if aim and aim["status"] == "active":
+            refs = json.loads(point["refs"] or "[]")
+            line = lambda sig: sig.rsplit(" · ", 1)[0]   # the line and its day to start, whichever the phase
+            named = {line(refs[i - 1]) for i in off if 0 < i <= len(refs)}
+            still = [text for sig, text, _ in await late(db, aim, await _under(db, aim["id"]), date.today()) if line(sig) in named]
+            if still:
+                return "these still don't reach in time: " + " / ".join(still)
     return None
 
 

@@ -328,5 +328,63 @@ async def test_what_an_aim_takes_reads_as_its_form_says_and_shows_where_the_owne
     [n, _] = takes(aim["takes"])
     assert (n.days, n.has, n.before) == (30, "okänt", "2027-01-05")
     short = await Pursuits(db).overview(notes=False)
-    assert "saknas: Portfolio (okänt, före 2027-01-05)" in short and "CV" not in short   # what the owner has isn't news
-    assert "Kräver: CV" in await Pursuits(db).overview()
+    assert "saknas: Portfolio (okänt, börja senast 2026-12-06)" in short and "CV" not in short   # what the owner has isn't news
+    full = await Pursuits(db).overview()
+    assert "Kräver: Portfolio · 1 månad · har: okänt · före: 2027-01-05 · börja senast 2026-12-06" in full and "Kräver: CV" in full
+
+
+async def plan_with(db, takes_text: str, step_day: str) -> tuple[int, int]:
+    items = Items(db)
+    goal = await items.create("aim", "Deltidsjobb", "director", kind="goal", owner="director", data={"takes": takes_text})
+    step = await items.create("step", "Fråga om schemat", "director", owner="assistant", parent=goal,
+                              data={"action": "ask_owner", "done_when": "svar"}, review_at=step_day)
+    return goal, step
+
+
+async def test_what_an_aim_takes_must_start_before_anything_under_it_happens_is_a_point_line_by_line(db):
+    """Omgång 18, C: a CV due the next day, and the step that asks about it two days later. Dated from today, for the
+    answer is checked against today."""
+    from datetime import timedelta
+
+    today = date.today()
+    d = lambda n: (today + timedelta(days=n)).isoformat()
+    goal, step = await plan_with(db, f"Uppdaterat CV · 1 dag · har: okänt · före: {d(2)}\n"
+                                     f"Ansökningar · 1 vecka · har: nej · före: {d(15)}\n"
+                                     f"Körkort · 2 veckor · har: ja · före: {d(2)}\n"
+                                     "Presentation · 1 dag · har: nej · före: #S999", d(3))
+    assert await points.sweep_timing(db, "director", today) == 1
+    [p] = [p for p in await docket.open_points(db, "director", today) if p["kind"] == "timing"]
+    assert "[1] Uppdaterat CV" in p["basis"] and f"börja senast {d(1)}" in p["basis"] and f"första steget under målet: {d(3)}" in p["basis"]
+    assert "[2]" not in p["basis"]   # applications start after the step; the owner has the licence; #S999 has no date
+    assert p["due"] == d(1)
+
+    with pytest.raises(ValueError, match="still don't reach"):   # 'changed' on a line that still doesn't reach
+        await docket.answer(db, "director", p["id"], "changed", "flyttade", off=[1])
+    await Items(db).update(step, "director", review_at=d(1), note="tidigare")
+    await docket.answer(db, "director", p["id"], "changed", "frågar i morgon", off=[1])
+    await points.sweep_timing(db, "director", today)
+    assert not [p for p in await docket.open_points(db, "director", today) if p["kind"] == "timing"]
+
+
+async def test_a_line_judged_to_hold_is_asked_again_only_when_its_day_to_start_comes(db):
+    goal, step = await plan_with(db, "Repetera matte · 5 månader · har: delvis · före: 2027-05-15", "2026-12-17")
+    await points.sweep_timing(db, "director", date(2026, 12, 10))
+    [p] = [p for p in await docket.open_points(db, "director", date(2026, 12, 10)) if p["kind"] == "timing"]
+    await docket.answer(db, "director", p["id"], "kept", "hen pluggar redan", off=[])
+    await points.sweep_timing(db, "director", date(2026, 12, 12))
+    assert not [p for p in await docket.open_points(db, "director", date(2026, 12, 12)) if p["kind"] == "timing"]
+    await points.sweep_timing(db, "director", date(2026, 12, 16))   # the day to start has come: once more
+    [again] = [p for p in await docket.open_points(db, "director", date(2026, 12, 16)) if p["kind"] == "timing"]
+    assert "i dag eller passerat" in again["basis"]
+
+
+async def test_a_line_for_a_dated_opportunity_counts_back_from_it_and_one_passed_is_stale(db):
+    items = Items(db)
+    o = await items.create("opportunity", "H&M internship", "researcher", kind="job", owner="researcher",
+                           data={"url": "https://example.com/hm", "organization": "H&M", "deadline": "2027-01-28"})
+    pursuit = await items.create("aim", "H&M internship", "director", kind="pursuit", data={"opportunity": o})
+    assert await points.day_of(db, f"#S{pursuit}") == date(2027, 1, 28)
+    assert await points.day_of(db, f"#O{o}") == date(2027, 1, 28)
+    goal, _ = await plan_with(db, f"Portfolio · 2 veckor · har: delvis · före: #S{pursuit}\nCV · 1 dag · har: nej · före: 2026-12-01", "2027-01-01")
+    sig, lines = await points.passed_in(db, await items.get(goal), date(2026, 12, 10))
+    assert sig == ["2026-12-01"]   # the passed line only: the other still points forward
