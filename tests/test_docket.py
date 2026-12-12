@@ -362,12 +362,14 @@ async def test_what_an_aim_takes_must_start_before_anything_under_it_happens_is_
         await docket.answer(db, "director", p["id"], "changed", "flyttade", off=[1])
     await Items(db).update(step, "director", review_at=d(1), note="tidigare")
     await docket.answer(db, "director", p["id"], "changed", "frågar i morgon", off=[1])
+    late = await points.late(db, await Items(db).get(goal), await points._under(db, goal), today + timedelta(days=1))
+    assert not late   # the day to start has come: a step tomorrow is as soon as anything can be
     await points.sweep_timing(db, "director", today)
     assert not [p for p in await docket.open_points(db, "director", today) if p["kind"] == "timing"]
 
 
 async def test_a_line_judged_to_hold_is_asked_again_only_when_its_day_to_start_comes(db):
-    goal, step = await plan_with(db, "Repetera matte · 5 månader · har: delvis · före: 2027-05-15", "2026-12-17")
+    goal, step = await plan_with(db, "Repetera matte · 5 månader · har: delvis · före: 2027-05-15", "2026-12-27")
     await points.sweep_timing(db, "director", date(2026, 12, 10))
     [p] = [p for p in await docket.open_points(db, "director", date(2026, 12, 10)) if p["kind"] == "timing"]
     await docket.answer(db, "director", p["id"], "kept", "hen pluggar redan", off=[])

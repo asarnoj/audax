@@ -459,13 +459,16 @@ async def counted(db: Database, aim: dict) -> list[tuple[Need, date | None, date
 async def late(db: Database, aim: dict, under: list[dict], today: date) -> list[tuple[str, str, date]]:
     """The lines of an aim's plan that nothing under it reaches in time: (signature, line in words, day to start). A
     line the owner has, or whose 'före' isn't dated or has passed, isn't counted. 'In time' is by dates alone: the
-    first step under way comes no later than the day to start; whether it is the right step is the role's to judge."""
+    first step under way comes no later than the day to start, or tomorrow when that day has come; whether it is the
+    right step is the role's to judge."""
     days = [date.fromisoformat(str(i["review_at"])[:10]) for i in under
             if i["form"] in ("step", "experiment") and i["status"] in OPEN_WORK and i.get("review_at")]
     first = min(days) if days else None
     out = []
     for n, by, start in await counted(db, aim):
-        if n.has == "ja" or by is None or by < today or (first and first <= start):
+        # nothing planned now happens before tomorrow: a role plans at night, and a step is a day (12 Dec: a role made
+        # the step for the next morning, the earliest it could, and was refused, for the day to start was that evening)
+        if n.has == "ja" or by is None or by < today or (first and first <= max(start, today + timedelta(days=1))):
             continue
         phase = "start" if start <= today else "plan"   # asked when the plan is made, and once more when the day comes
         out.append((f"{n.what} · {start} · {phase}",
