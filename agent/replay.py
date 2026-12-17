@@ -129,8 +129,24 @@ async def _role(run: str, settings, db, gate, memory):
     return await AssistantNight(settings, db, gate, memory, Agenda(db, Schedule(settings, db, [], 21))).run()
 
 
+async def _left(db, log: int, at: str) -> dict:
+    """What a run left: each item it made or changed, as it stands after the run, and the points it answered. The model
+    grader reads it, and it is kept with the trial so a person can label the trial too."""
+    touched = await db.fetchall(
+        "SELECT i.id, i.form, i.status, i.owner, i.parent_id, i.review_at, i.title, "
+        "group_concat(coalesce(l.changes, '') || ' ' || coalesce(l.note, ''), ' | ') AS what, min(l.id) = ("
+        "SELECT min(id) FROM item_log WHERE item_id = i.id) AS made FROM item_log l JOIN items i ON i.id = l.item_id "
+        "WHERE l.id > ? GROUP BY i.id ORDER BY min(l.id)", (log,))
+    answers = await db.fetchall("SELECT key, decision, answer FROM docket WHERE answered_at >= ?", (at,))   # the clock began at `at`
+    return {"items": [f"- #{t['id']} {'created' if t['made'] else 'changed'} {t['form']} ({t['status']}, owner {t['owner']}, "
+                      f"under #{t['parent_id']}, dated {t['review_at'] or '-'}): {t['title']} — {t['what']}"[:700] for t in touched],
+            "points": [f"- {a['key']}: {a['decision']} {a['answer']}"[:400] for a in answers]}
+
+
 async def _grade(case: Case, db, gate, runs: list[int], log: int) -> list[dict]:
     from agent.claude_gate import ClaudeTask, Priority
+
+    left = await _left(db, log, case.at)
 
     marks = ",".join("?" * len(runs)) or "NULL"
     results = []
@@ -146,19 +162,11 @@ async def _grade(case: Case, db, gate, runs: list[int], log: int) -> list[dict]:
                                                      ("min", lambda a, b: a >= b)) if k in spec)
             results.append({"sql": spec["query"][:80], "pass": ok, "got": got})
         elif kind == "model":
-            touched = await db.fetchall(
-                "SELECT i.id, i.form, i.status, i.owner, i.parent_id, i.review_at, i.title, "
-                "group_concat(coalesce(l.changes, '') || ' ' || coalesce(l.note, ''), ' | ') AS what, min(l.id) = ("
-                "SELECT min(id) FROM item_log WHERE item_id = i.id) AS made FROM item_log l JOIN items i ON i.id = l.item_id "
-                "WHERE l.id > ? GROUP BY i.id ORDER BY min(l.id)", (log,))
-            answers = await db.fetchall("SELECT key, decision, answer FROM docket WHERE answered_at >= ?", (case.at,))   # the clock began at `at`
             summary = await db.fetchall(f"SELECT kind, summary, output FROM claude_runs WHERE id IN ({marks})", runs)
             prompt = (f"You grade one run of a role in an office of AI roles that works for its owner. The standard:\n{spec}\n\n"
                       f"The run happened at {case.at} UTC: judge every date against that moment, not against today's date. "
                       f"Judge what the run did, not what it said it would do. What it created or changed, as it stands after the run:\n"
-                      + "\n".join(f"- #{t['id']} {'created' if t['made'] else 'changed'} {t['form']} ({t['status']}, owner {t['owner']}, "
-                                  f"under #{t['parent_id']}, dated {t['review_at'] or '-'}): {t['title']} — {t['what']}"[:700] for t in touched)
-                      + "\n\nPoints it answered:\n" + "\n".join(f"- {a['key']}: {a['decision']} {a['answer']}"[:400] for a in answers)
+                      + "\n".join(left["items"]) + "\n\nPoints it answered:\n" + "\n".join(left["points"])
                       + "\n\nIts own account:\n" + "\n".join(f"{s['kind']}: {s['summary'] or (s['output'] or '')[:2000]}" for s in summary))
             r = await gate.run(ClaudeTask(kind="replay_grade", prompt=prompt, priority=Priority.BACKGROUND, model="sonnet",
                                           output_schema=JUDGE, max_turns=2))
@@ -197,7 +205,7 @@ async def _trial(sandbox: Path) -> None:
         cost = (await db.fetchone("SELECT sum(cost_usd) AS c FROM claude_runs WHERE id > ?", (first,)))["c"] or 0
         (sandbox / "trial.json").write_text(json.dumps({
             "ok": output is not None, "pass": output is not None and all(g["pass"] for g in grades), "grades": grades,
-            "tool_errors": errors, "backdated": backdated, "cost": round(cost, 3), "runs": runs,
+            "left": await _left(db, log, case.at), "tool_errors": errors, "backdated": backdated, "cost": round(cost, 3), "runs": runs,
             "summary": (output or {}).get("summary") if isinstance(output, dict) else None}, ensure_ascii=False, default=str))
     finally:
         await db.close()
@@ -247,7 +255,7 @@ def run(name: str, k: int | None = None, code: Path = ENGINE) -> dict:
         finally:
             shutil.rmtree(sandbox, ignore_errors=True)
         print(f"trial {i + 1}: {'pass' if trials[-1].get('pass') else 'FAIL'} "
-              + json.dumps({k: v for k, v in trials[-1].items() if k != 'summary'}, ensure_ascii=False)[:600])
+              + json.dumps({k: v for k, v in trials[-1].items() if k not in ('summary', 'left')}, ensure_ascii=False)[:600])
     result = {"case": name, "code": str(code), "at": datetime.now(UTC).isoformat(timespec="seconds"), "k": len(trials),
               "pass": all(t.get("pass") for t in trials), "passed": sum(bool(t.get("pass")) for t in trials),
               "cost": round(sum(t.get("cost", 0) for t in trials), 3), "trials": trials}
