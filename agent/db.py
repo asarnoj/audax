@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+import sqlite3
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -679,6 +680,19 @@ MIGRATIONS: list[str] = [
 STAMPED = {"posts", "decisions", "candidates", "messages", "bookings", "events", "items", "item_log", "feedback"}
 
 
+def _clocked(name: str, plain: sqlite3.Connection):
+    """SQLite's own `name` ('datetime' or 'date'), with 'now' read from Python's clock (omgång 19, steg 0).
+
+    One clock for the whole engine: the code and the queries agree on what time it is, and a replay that sets the
+    clock (instance/granskning/2026-12-16-omgang-19-p7-pröva-beteende.md) sets it for the database too, defaults
+    included. Every other argument goes to the real function unchanged."""
+    def call(*args):
+        now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        args = tuple(now if a == "now" else a for a in args)
+        return plain.execute(f"SELECT {name}({', '.join('?' * len(args))})", args).fetchone()[0]
+    return call
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = path
@@ -694,6 +708,10 @@ class Database:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = await aiosqlite.connect(self.path)
         self._conn.row_factory = aiosqlite.Row
+        plain = sqlite3.connect(":memory:", check_same_thread=False)   # the built-in functions, untouched
+        for name in ("datetime", "date"):
+            # deterministic: worked out once per statement and again at the next run, as SQLite does with 'now'
+            await self._conn.create_function(name, -1, _clocked(name, plain), deterministic=True)
         await self._conn.execute("PRAGMA journal_mode=WAL")
         await self._conn.execute("PRAGMA foreign_keys=ON")
         await self._migrate()
