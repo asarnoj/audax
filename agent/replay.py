@@ -157,7 +157,21 @@ async def _role(run: str, text: str, settings, db, gate, memory):
 
         async def typing() -> None:
             return None
-        session = ChatSession(settings, db, gate, memory, _sender(db), typing, Schedule(settings, db, [], 21))
+        from agent.controls import Controls
+        from agent.pipeline.dispatcher import Dispatcher
+        from agent.pipeline.outbox import Outbox
+
+        async def poll(question: str, options: list[str]):
+            return "", None
+
+        async def research(task_id: str | None = None) -> int:   # a sandbox searches nothing: the request is what counts
+            return 0
+        schedule = Schedule(settings, db, [], 21)
+        session = ChatSession(settings, db, gate, memory, _sender(db), typing, schedule)
+        outbox = Outbox(db, schedule, _sender(db), speak=session.speak)
+        session.controls = Controls(db, Dispatcher(settings, db, gate, memory, schedule, outbox, poll, inbox=session.inbox),
+                                    research, notify=_sender(db))
+        session.controls.speak = session.speak
         await db.kv_set(SESSION_KEY, None)   # the session lives in the real workspace; a sandbox starts as a new one does
         if not await db.kv_get(SEED_KEY):     # from the summary and the latest messages
             await db.kv_set(SEED_KEY, "(no summary kept; the latest messages follow)")

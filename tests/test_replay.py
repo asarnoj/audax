@@ -120,3 +120,30 @@ async def test_a_replayed_task_is_told_its_moment():
     task = await moment.run(ClaudeTask(kind="manager", prompt="p", priority=Priority.BACKGROUND, system_prompt_append="rules"))
     assert task.system_prompt_append.startswith("rules") and "2030-01-02 03:04:05 UTC" in task.system_prompt_append
     assert moment.paused is False
+
+
+async def test_a_replayed_chat_has_the_tools_it_has_in_operation(tmp_path):
+    from agent.claude_gate import RunResult
+    from agent.config import load_settings
+    import agent.replay as replay
+
+    class Memory:
+        path = tmp_path
+
+        def read(self, name):
+            return ""
+
+    seen = []
+
+    class Gate:
+        async def run(self, task):
+            seen.append(task.allowed_tools)
+            return RunResult(text="", structured={"message": "Klart."}, run_id=None)
+
+    db = Database(tmp_path / "a.db")
+    await db.open()
+    try:
+        await replay._role("chat", "Pausa", load_settings(), db, Gate(), Memory())
+        assert any(t.endswith("__book") for t in seen[0]) and any(t.endswith("__situation") for t in seen[0])
+    finally:
+        await db.close()
