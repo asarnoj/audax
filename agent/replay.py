@@ -55,6 +55,7 @@ from agent.config import HOME, INSTANCE
 CASES = INSTANCE / "cases"
 ROLES = ("director understand", "director reflect", "manager", "researcher plan", "assistant night", "chat", "deliver", "desk")
 PATCHED = ("messages", "feedback")   # written once and never changed: a capture brings them up to `at` exactly
+# Bookings change, so a capture adds the ones made before `at` and marks those sent before `at` as sent.
 JUDGE = {"type": "object", "properties": {"pass": {"type": "boolean"}, "why": {"type": "string"}}, "required": ["pass", "why"]}
 
 
@@ -331,8 +332,11 @@ def capture(name: str, at: str, run: str, text: str = "") -> Path:
             shutil.copy(backup, db)
             con = sqlite3.connect(f"file:{db}", uri=True)
             con.execute("ATTACH DATABASE ? AS live", (f"file:{HOME / 'data' / 'agent.db'}?mode=ro",))
-            for t in PATCHED:   # what was written between the backup and `at`, exactly
+            for t in PATCHED + ("bookings",):   # what was written between the backup and `at`, exactly
                 con.execute(f"INSERT OR IGNORE INTO main.{t} SELECT * FROM live.{t} WHERE created_at > ? AND created_at <= ?", span)
+            con.execute(   # a booking that went out before `at` had gone out then (when one was cancelled is not kept)
+                "UPDATE main.bookings SET status = l.status, sent_at = l.sent_at, message_id = l.message_id FROM live.bookings l "
+                "WHERE l.id = main.bookings.id AND l.status = 'sent' AND l.sent_at <= ?", (at,))
             con.commit()
             con.execute("DETACH DATABASE live")
             con.close()
