@@ -5,6 +5,7 @@ A case is a file in the instance's cases/ folder:
 
     name: what it is about
     why: what happened, so the case can be read on its own
+    calibration: how its model grader was checked against a person's labels
     snapshot: snapshots/agent-2026-12-11.db.gz   # the database before the run, relative to cases/
     memory: a3ebc7e                             # the memory repo's commit
     at: "2026-12-11 22:44:30"                   # the clock, UTC
@@ -61,6 +62,7 @@ class Case:
     at: str
     run: str
     why: str = ""
+    calibration: str = ""   # how the model grader was checked against a person's labels
     k: int = 3
     expect: list = field(default_factory=list)
 
