@@ -9,6 +9,7 @@ dependencies = [
     "caldav>=3.4.0",
     "claude-agent-sdk>=0.2.165",
     "feedparser>=6.0.14",
+    "freezegun>=1.5.5",
     "httpx>=0.28.1",
     "icalendar>=7.3.0",
     "pydantic>=2.14.0",
