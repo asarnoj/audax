@@ -208,7 +208,12 @@ async def _role(run: str, text: str, settings, db, gate, memory):
     return await AssistantNight(settings, db, gate, memory, Agenda(db, Schedule(settings, db, [], 21))).run()
 
 
-async def _left(db, log: int, msg: int, at: str) -> dict:
+async def _bookings(db) -> dict:
+    return {r["id"]: f"{r['kind']} {r['status']} {r['due_at']}: {r['title']}" for r in await db.fetchall(
+        "SELECT id, kind, status, due_at, title FROM bookings")}
+
+
+async def _left(db, log: int, msg: int, at: str, booked: dict | None = None, runs: list[int] | None = None) -> dict:
     """What a run left: each item it made or changed, as it stands after the run, and the points it answered. The model
     grader reads it, and it is kept with the trial so a person can label the trial too."""
     touched = await db.fetchall(
@@ -221,13 +226,18 @@ async def _left(db, log: int, msg: int, at: str) -> dict:
                       f"under #{t['parent_id']}, dated {t['review_at'] or '-'}): {t['title']} — {t['what']}"[:700] for t in touched],
             "points": [f"- {a['key']}: {a['decision']} {a['answer']}"[:400] for a in answers],
             "messages": [f"- {m['direction']} ({m['origin'] or 'owner'}): {m['text']}"[:1500] for m in await db.fetchall(
-                "SELECT direction, origin, text FROM messages WHERE id > ? ORDER BY id", (msg,))]}
+                "SELECT direction, origin, text FROM messages WHERE id > ? ORDER BY id", (msg,))],
+            "bookings": [f"- #B{i} {'booked' if i not in (booked or {}) else 'was ' + booked[i] + ' → now'} {now}"
+                         for i, now in (await _bookings(db)).items() if booked is not None and booked.get(i) != now],
+            "tools": [f"- {x['tool']} {json.dumps(x.get('input'), ensure_ascii=False)[:300]}"
+                      for r in await db.fetchall(f"SELECT transcript FROM claude_runs WHERE id IN ({','.join('?' * len(runs or [])) or 'NULL'})", runs or [])
+                      for x in json.loads(r["transcript"] or "[]") if x.get("tool") and x["tool"] != "StructuredOutput"]}
 
 
-async def _grade(case: Case, db, gate, runs: list[int], log: int, msg: int = 0) -> list[dict]:
+async def _grade(case: Case, db, gate, runs: list[int], log: int, msg: int = 0, booked: dict | None = None) -> list[dict]:
     from agent.claude_gate import ClaudeTask, Priority
 
-    left = await _left(db, log, msg, case.at)
+    left = await _left(db, log, msg, case.at, booked, runs)
 
     marks = ",".join("?" * len(runs)) or "NULL"
     results = []
@@ -249,6 +259,8 @@ async def _grade(case: Case, db, gate, runs: list[int], log: int, msg: int = 0) 
                       f"Judge what the run did, not what it said it would do. What it created or changed, as it stands after the run:\n"
                       + "\n".join(left["items"]) + "\n\nPoints it answered:\n" + "\n".join(left["points"])
                       + "\n\nMessages (the owner's input, and what the run sent; nothing was really sent):\n" + "\n".join(left["messages"])
+                      + "\n\nBookings it made or changed:\n" + ("\n".join(left["bookings"]) or "(none)")
+                      + "\n\nThe tools it called:\n" + ("\n".join(left["tools"]) or "(none)")
                       + "\n\nIts own account:\n" + "\n".join(f"{s['kind']}: {s['summary'] or (s['output'] or '')[:2000]}" for s in summary))
             r = await gate.run(ClaudeTask(kind="replay_grade", prompt=prompt, priority=Priority.BACKGROUND, model="sonnet",
                                           output_schema=JUDGE, max_turns=2))
@@ -275,6 +287,7 @@ async def _trial(sandbox: Path) -> None:
         first = (await db.fetchone("SELECT coalesce(max(id), 0) AS n FROM claude_runs"))["n"]
         log = (await db.fetchone("SELECT coalesce(max(id), 0) AS n FROM item_log"))["n"]
         msg = (await db.fetchone("SELECT coalesce(max(id), 0) AS n FROM messages"))["n"]
+        booked = await _bookings(db)
         with freeze_time(case.at, tick=True):
             output = await _role(case.run, case.input, settings, db, _Moment(gate, case.at), memory)
             runs = [r["id"] for r in await db.fetchall("SELECT id FROM claude_runs WHERE id > ? ORDER BY id", (first,))]
@@ -284,11 +297,11 @@ async def _trial(sandbox: Path) -> None:
             backdated = (await db.fetchone(
                 "SELECT count(DISTINCT l.item_id) AS n FROM item_log l JOIN items i ON i.id = l.item_id "
                 "WHERE l.id > ? AND i.review_at IS NOT NULL AND i.review_at < ?", (log, case.at[:10])))["n"]
-        grades = await _grade(case, db, gate, runs, log, msg)
+        grades = await _grade(case, db, gate, runs, log, msg, booked)
         cost = (await db.fetchone("SELECT sum(cost_usd) AS c FROM claude_runs WHERE id > ?", (first,)))["c"] or 0
         (sandbox / "trial.json").write_text(json.dumps({
             "ok": output is not None, "pass": output is not None and all(g["pass"] for g in grades), "grades": grades,
-            "left": await _left(db, log, msg, case.at), "tool_errors": errors, "backdated": backdated, "cost": round(cost, 3), "runs": runs,
+            "left": await _left(db, log, msg, case.at, booked, runs), "tool_errors": errors, "backdated": backdated, "cost": round(cost, 3), "runs": runs,
             "summary": (output or {}).get("summary") if isinstance(output, dict) else None}, ensure_ascii=False, default=str))
     finally:
         await db.close()
