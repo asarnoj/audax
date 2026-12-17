@@ -102,18 +102,32 @@ def prepare(case: Case, sandbox: Path) -> None:
 ENGINE = Path(__file__).resolve().parent.parent
 
 
+FAKETIME = [Path(p) for p in ("/usr/lib/aarch64-linux-gnu/faketime/libfaketime.so.1", "/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1")]
+
+
+def _model_clock(at: str) -> dict:
+    """The model's own process (Claude Code) tells it today's date. With libfaketime the whole trial, that process
+    included, starts at `at` and runs on from there, as the Python clock does; without it the model sees the real date,
+    and the trial says so."""
+    lib = next((p for p in FAKETIME if p.exists()), None)
+    if lib is None:
+        return {}
+    offset = int((datetime.fromisoformat(at).replace(tzinfo=UTC) - datetime.now(UTC)).total_seconds())
+    return {"LD_PRELOAD": str(lib), "FAKETIME": f"{offset:+d}", "FAKETIME_DONT_FAKE_MONOTONIC": "1"}
+
+
 def trial(case: Case, sandbox: Path, code: Path = ENGINE) -> dict:
     """One trial in its own process, so the clock and the paths are its own from the first import. `code` is the
     engine the role runs on (another version, to see whether a change made a difference); this file drives it."""
     env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "USER") if k in os.environ}
-    env |= {"AUDAX_HOME": str(sandbox), "TELEGRAM_TOKEN": "0:replay", "TELEGRAM_CHAT_ID": "0"}
+    env |= {"AUDAX_HOME": str(sandbox), "TELEGRAM_TOKEN": "0:replay", "TELEGRAM_CHAT_ID": "0"} | _model_clock(case.at)
     start = "import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
     done = subprocess.run([sys.executable, "-c", start, __file__, "_trial", str(sandbox)], env=env,
                           cwd=code, capture_output=True, text=True)
     out = sandbox / "trial.json"
     if not out.exists():
         return {"ok": False, "error": (done.stderr or done.stdout)[-2000:]}
-    return json.loads(out.read_text())
+    return json.loads(out.read_text()) | {"model_clock": "FAKETIME" in env}
 
 
 # --- inside the trial ----------------------------------------------------------------------------
