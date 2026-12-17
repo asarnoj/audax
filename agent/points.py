@@ -15,7 +15,7 @@ The code raises a point where something happens that a role must take a stand on
   What was learned is asked for while it is fresh; the answer becomes a lesson (agent/lessons.py) or "nothing new".
 - oversized: a field has grown past its form's size, history kept in what should say where it stands. The role
   writes where it stands; the old text is kept in the item's history.
-- planless: an active goal or project has no plan: what reaching it takes isn't written (its `takes`), nothing is
+- planless: an active goal or project, or a pursuit the owner goes for with a last day ahead, has no plan: what reaching it takes isn't written (its `takes`), nothing is
   under way beneath it, or something it takes is unknown with nothing under way to find out. What it takes and what
   comes next is the role's to work out (omgång 18); an answer that says it's handled is held to those three.
 - timing: an aim with a plan whose first step comes after something it takes must start (its 'före' less how long it
@@ -41,6 +41,24 @@ ACTING = {
     "manager": ("routine", "rule", "experiment"),
 }
 AIM_KINDS = ("goal", "project")      # an aim that acts: a pursuit or an idea is the owner's own to move
+GOING_FOR = ("interested", "preparing")   # a pursuit the owner said they go for, not yet sent
+
+
+def planned(aim: dict, today: date) -> bool:
+    """An aim the office plans for: an active goal or project, and a pursuit the owner goes for with a last day ahead.
+    The pursuit stays the owner's to do; its plan is what the office does to have them ready in time (17 Dec: an
+    application the owner meant to send was missed with no step and no word on its last day, and two more stood
+    without a date; the office's own lesson said a dated step should exist)."""
+    if aim["kind"] in AIM_KINDS:
+        return aim["status"] == "active"
+    return (aim["kind"] == "pursuit" and aim["status"] in GOING_FOR and bool(aim.get("deadline"))
+            and str(aim["deadline"]) >= today.isoformat())
+
+
+async def _planned(db: Database, today: date) -> list[dict]:
+    found = (await Items(db).find("aim", kind=AIM_KINDS, status="active", limit=200)
+             + await Items(db).find("aim", kind="pursuit", status=GOING_FOR, limit=200))
+    return [a for a in found if planned(a, today)]
 # The parts of the owner's life that bear on each other: words in one weigh on interpretations in the others.
 AREA_GROUPS = (("interests", "not_interested", "opportunities"), ("communication", "interrupt", "schedule", "limits", "name"),
                ("school",), ("who", "compensate", "social"), ("other",))
@@ -371,7 +389,7 @@ async def sweep_planless(db: Database, role: str, today: date | None = None) -> 
     not asked again while nothing under the aim changes."""
     today = today or date.today()
     raised = 0
-    for aim in await Items(db).find("aim", kind=AIM_KINDS, status="active", limit=200):
+    for aim in await _planned(db, today):
         if owner_of(aim) != role:
             continue
         key = f"plan:{aim['id']}"
@@ -396,7 +414,9 @@ async def sweep_planless(db: Database, role: str, today: date | None = None) -> 
             "prepare, whether the owner has it (the profile; 'okänt' if it isn't known), and what it must be ready before "
             "(the dates and opportunities below). That is its `takes` (update). Then, counting back from those dates, the "
             "steps under it, each with an owner, a date and what counts as done, and one that asks or finds out what is "
-            "unknown; keep next_step to the nearest. Work inside the office (research, check, decide) asks nothing of the "
+            "unknown; keep next_step to the nearest. If it is the owner's own pursuit, the owner does it: the plan is what the "
+            "office does so they are ready in time (find out what is unknown, a word in good time, one on the last day if it "
+            "isn't sent), never work handed to them. Work inside the office (research, check, decide) asks nothing of the "
             "owner, so a quiet owner is no reason to wait. Then answer 'changed': it is checked against the three. If it "
             "needs no plan now (something the owner keeps to themselves, or rests by their own word), answer 'kept' with "
             "why: it isn't asked again while nothing under it changes.")   # first: what follows is what a cap may cut
@@ -483,7 +503,7 @@ async def sweep_timing(db: Database, role: str, today: date | None = None) -> in
     later). A line judged to hold isn't asked again until its day to start comes, or the line changes."""
     today = today or date.today()
     raised = 0
-    aims = [a for a in await Items(db).find("aim", kind=AIM_KINDS, status="active", limit=200) if a.get("takes")]
+    aims = [a for a in await _planned(db, today) if a.get("takes")]
     for aim in aims:
         if owner_of(aim) != role:
             continue
@@ -530,7 +550,7 @@ async def answer_holds(db: Database, point: dict, off: list[int] | None = None) 
     for a plan (10 Dec) hears at once what is still missing, in the same run."""
     if point["kind"] == "planless":
         aim = await Items(db).get(int(point["key"].split(":", 1)[1]))
-        if aim and aim["status"] == "active" and aim["kind"] in AIM_KINDS:
+        if aim and planned(aim, date.today()):
             return "; ".join(plan_gaps(aim, await _under(db, aim["id"]))) or None
     if point["kind"] == "timing" and off:
         aim = await Items(db).get(int(point["key"].split(":", 1)[1]))

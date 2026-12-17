@@ -283,7 +283,7 @@ async def test_what_the_owner_goes_for_with_nothing_under_way_is_a_point_until_a
     await items.update(done, "researcher", status="done", data={"result": "tolv företag"}, note="klart")
     resting = await items.create("aim", "Spel med brodern", "director", kind="project", owner="director")
     today = date(2026, 12, 9)
-    assert await points.sweep_planless(db, "director", today) == 2
+    assert await points.sweep_planless(db, "director", today) == 3   # the goal, the resting one, and the pursuit with a last day
     [p] = [p for p in await docket.open_points(db, "director", today) if p["kind"] == "planless" and f"#S{goal}" in p["title"]]
     assert f"#S{pursuit}" in p["basis"] and "2027-03-03" in p["basis"] and "tolv företag" in p["basis"]
     assert "what reaching it takes" in p["basis"]
@@ -422,3 +422,23 @@ async def test_a_role_that_moves_its_own_day_says_why(db):
     await items.update(aim, "director", data={"takes": "CV · 2 dagar · har: nej · före: 2030-01-18"},
                        note="Ägaren är bortrest till 15/1", check_rights=True)
     assert "före: 2030-01-18 (flyttad från 2030-01-12)" in (await items.get(aim))["takes"]
+
+
+async def test_a_pursuit_the_owner_goes_for_with_a_last_day_ahead_gets_a_plan_that_is_the_office_s_part(db):
+    """17 Dec: an application the owner meant to send was missed with no step and no word on its last day."""
+    items = Items(db)
+    going = await items.create("aim", "Student Researcher", "chat", kind="pursuit", owner="director", data={"deadline": "2026-12-13"})
+    await items.update(going, "director", status="preparing", note="ska skicka i dag")
+    later = await items.create("aim", "Stipendium", "chat", kind="pursuit", owner="director", data={"deadline": "2027-02-05"})
+    undated = await items.create("aim", "Pango", "chat", kind="pursuit", owner="director")
+    sent = await items.create("aim", "Brickanta", "chat", kind="pursuit", owner="director", data={"deadline": "2027-01-10"})
+    await items.update(sent, "director", status="applied", note="sökt")
+    passed = await items.create("aim", "Armada", "chat", kind="pursuit", owner="director", data={"deadline": "2026-11-18"})
+    today = date(2026, 12, 12)
+    await points.sweep_planless(db, "director", today)
+    titles = " ".join(p["title"] for p in await docket.open_points(db, "director", today) if p["kind"] == "planless")
+    assert f"#S{going}" in titles and f"#S{later}" in titles
+    for quiet in (undated, sent, passed):   # no last day, already sent, or the day has gone
+        assert f"#S{quiet}" not in titles
+    [p] = [p for p in await docket.open_points(db, "director", today) if f"#S{going}" in p["title"]]
+    assert "the owner does it" in p["basis"] and "2026-12-13" in p["basis"]
