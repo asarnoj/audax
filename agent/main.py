@@ -38,7 +38,7 @@ from agent.reload import ConfigWatcher
 from agent.research import Researcher, load_research
 from agent.research_plan import ResearchPlanner
 from agent.assistant_night import AssistantNight
-from agent import audit
+from agent import audit, outcomes
 from agent.night import Night
 from agent import site
 from agent.config import INSTANCE
@@ -421,10 +421,14 @@ async def serve(settings, db: Database) -> None:
         await db.kv_set("night.force_audit", None)
         return await audit.run(db, gate, settings, settings.owner or "ägaren", datetime.now(ZoneInfo(settings.timezone)), forced)
 
+    async def outcomes_step() -> bool:   # how the contacts landed, in shadow (agent/outcomes.py, omgång 19 steg 0)
+        await outcomes.grade(db, gate)
+        return True
+
     night = Night(
         settings, db,
         [("assistant", assistant_step), ("director", director_step), ("researcher", researcher_step), ("manager", manager_step),
-         ("audit", audit_step)],
+         ("audit", audit_step), ("outcomes", outcomes_step)],
         paused=lambda: gate.paused_until(Priority.MANAGER) is not None,
         held_since=lambda t: gate.last_hold >= t,
     )

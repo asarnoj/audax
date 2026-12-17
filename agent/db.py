@@ -674,6 +674,20 @@ MIGRATIONS: list[str] = [
     DROP TABLE follows;
     ALTER TABLE follows_new RENAME TO follows;
     """,
+    # 34: how the office's own contacts landed, judged from the outside (agent/outcomes.py, omgång 19).
+    """
+    CREATE TABLE outcomes (
+        contact INTEGER PRIMARY KEY REFERENCES messages(id),   -- the contact's first message
+        at TEXT NOT NULL,
+        label TEXT NOT NULL,                                  -- useful|unclear|wrong|unwanted|silent
+        ordered INTEGER NOT NULL DEFAULT 0,                   -- the owner asked for it (a reminder, a watch)
+        reply INTEGER REFERENCES messages(id),                -- the owner message that answers it
+        action TEXT,                                          -- what the owner did or decided because of it
+        why TEXT,
+        run_id INTEGER,
+        graded_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    """,
 ]
 
 # Tables whose rows carry the id of the run that wrote them (agent/trail.py).
