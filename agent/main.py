@@ -18,7 +18,7 @@ from agent.claude_gate import ClaudeGate, Priority
 from agent.controls import Controls
 from agent.config import assert_subscription_auth, ensure_instance, ensure_workspace, instance_config, load_settings
 from agent.director import Director
-from agent.inspect import Inspector
+from agent.inspect import LOG_PROBLEM, Inspector
 from agent.prompts import prompt, set_owner
 from agent.web import WebReader
 from agent.calendar_write import build_writer
@@ -38,7 +38,7 @@ from agent.reload import ConfigWatcher
 from agent.research import Researcher, load_research
 from agent.research_plan import ResearchPlanner
 from agent.assistant_night import AssistantNight
-from agent import audit, baseline, outcomes
+from agent import audit, baseline, events, outcomes
 from agent.night import Night
 from agent import site
 from agent.config import INSTANCE
@@ -328,6 +328,8 @@ async def serve(settings, db: Database) -> None:
             return   # it waits for the morning; the check runs every half hour
         alarms = []
         for problem in await inspector.health(reported=False):
+            if problem.startswith(LOG_PROBLEM) and not settings.builder:
+                continue   # the engine's own fault: the host's to see (./deploy/audax), not a guest's
             if problem.startswith("Ingen lyckad Claude-körning") and gate.paused_until(Priority.RESEARCH) is not None:
                 continue   # the quota is paused: that is known and shown under /data/, not a fault
             key = "health.alerted." + problem.split("(")[0].strip()[:60]
@@ -426,10 +428,14 @@ async def serve(settings, db: Database) -> None:
         await baseline.keep(db)   # once a week, after the night's grading
         return True
 
+    async def log_step() -> bool:   # the rows against their log (agent/events.py, omgång 19 steg 1)
+        await events.verify(db)
+        return True
+
     night = Night(
         settings, db,
         [("assistant", assistant_step), ("director", director_step), ("researcher", researcher_step), ("manager", manager_step),
-         ("audit", audit_step), ("outcomes", outcomes_step)],
+         ("audit", audit_step), ("outcomes", outcomes_step), ("log", log_step)],
         paused=lambda: gate.paused_until(Priority.MANAGER) is not None,
         held_since=lambda t: gate.last_hold >= t,
     )

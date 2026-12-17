@@ -52,6 +52,8 @@ Det som behöver vara stabilt är kod. Det kontoret själv bygger och ändrar ä
 
 Inget löper för evigt: steg, experiment och frågor har ett datum då de ses över igen.
 
+**Loggen.** Varje ändring av en form är en händelse i en logg som bara fylls på (`agent/events.py`). Händelsen bär formens fulla läge före och efter, vem som ändrade, vad som ledde dit och när det gällde. Raderna i databasen är en cache av loggen: de kan byggas om för vilken tidpunkt som helst, och natten kontrollerar att de stämmer. Historiken som rollerna läser är en vy av loggen.
+
 **3. Texterna** är tolkningar, resonemang, ton och lärdomar (`agent/texts.py`). Tre principer:
 - **Texten hänvisar, den kopierar inte.** En deadline eller något du sagt står i en form, med ett id, och upprepas inte.
 - **Texten ändras i delar.** En roll ändrar ett avsnitt åt gången, så att inget försvinner i en omskrivning.

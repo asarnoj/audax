@@ -12,9 +12,10 @@ import json
 import re
 from datetime import date
 
-from agent import trail
+from agent import events, trail
 from agent.db import Database
 from agent.forms import CORE, FORMS, LETTERS, FormError, check, may, slips
+from agent.trail import current_run
 
 
 MENTION = re.compile(r"#([" + "".join(LETTERS) + r"])(\d+)\b")
@@ -109,20 +110,23 @@ class Items:
     async def create(self, form: str, title: str, by: str, *, kind: str | None = None, status: str | None = None,
                      owner: str | None = None, parent: int | None = None, data: dict | None = None, source: dict | None = None,
                      review_at: str | None = None, valid_until: str | None = None, note: str | None = None,
-                     item_id: int | None = None, check_rights: bool = False) -> int:
+                     item_id: int | None = None, check_rights: bool = False, cause: str | None = None,
+                     effective_at: str | None = None) -> int:
         if check_rights and not may(by, "create", form):
             raise FormError(f"{by} may not create a {form}.")
         form, kind, status, clean = check(form, kind, status, data or {}, title=title, source=source, review_at=review_at, creating=True,
                                           sized=check_rights)
         if parent is not None and not await self.get(parent):
             raise FormError(f"parent {parent} doesn't exist")
-        item_id = await self.db.insert(
-            "items", **({"id": item_id} if item_id else {}), form=form, kind=kind, title=title.strip(), status=status,
-            owner=owner or (by if by in ("assistant", "director", "researcher", "manager") else None), parent_id=parent,
-            source=json.dumps(source, ensure_ascii=False) if source else None, review_at=_day_or_time(review_at),
-            valid_until=_day_or_time(valid_until), data=json.dumps({k: v for k, v in clean.items() if v is not None}, ensure_ascii=False), by=by,
-        )
-        await self._log(item_id, by, status, {"created": True}, note or "skapad")
+        row = {**({"id": item_id} if item_id else {}), "form": form, "kind": kind, "title": title.strip(), "status": status,
+               "owner": owner or (by if by in ("assistant", "director", "researcher", "manager") else None), "parent_id": parent,
+               "source": json.dumps(source, ensure_ascii=False) if source else None, "review_at": _day_or_time(review_at),
+               "valid_until": _day_or_time(valid_until),
+               "data": json.dumps({k: v for k, v in clean.items() if v is not None}, ensure_ascii=False), "by": by,
+               "run_id": current_run.get()}
+        item_id = await events.apply(self.db, None, "create", by,
+                                     f"INSERT INTO items ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()),
+                                     changes={"created": True}, note=note or "skapad", status=status, cause=cause, effective_at=effective_at)
         await self._link_mentions(item_id, by, title, *clean.values())
         await trail.emit("item", by, ref=f"#{FORMS[form].letter}{item_id}", form=form, action="create")
         await self._changed(item_id)
@@ -131,7 +135,8 @@ class Items:
     async def update(self, item_id: int, by: str, *, title: str | None = None, status: str | None = None, kind: str | None = None,
                      owner: str | None = None, parent: int | None | type(...) = ..., data: dict | None = None,
                      source: dict | None = None, review_at: str | None = None, valid_until: str | None = None,
-                     note: str | None = None, check_rights: bool = False) -> list[str]:
+                     note: str | None = None, check_rights: bool = False, cause: str | None = None,
+                     effective_at: str | None = None) -> list[str]:
         """Changes only what is given and differs; logs what changed. Returns the names of the changed fields."""
         item = await self.get(item_id)
         if item is None:
@@ -182,8 +187,12 @@ class Items:
             raise FormError(f"give a note: what changed in {', '.join(was)} and why. The old text is kept in the history with your note")
         if changes:
             sets = ", ".join(f"{c} = ?" for c in cols) + (", " if cols else "") + "data = ?, updated_at = datetime('now')"
-            await self.db.execute(f"UPDATE items SET {sets} WHERE id = ?", (*cols.values(), json.dumps(stored, ensure_ascii=False), item_id))
-        await self._log(item_id, by, cols.get("status"), ({**changes, "was": was} if was else changes) or None, note)
+            write, params = f"UPDATE items SET {sets} WHERE id = ?", (*cols.values(), json.dumps(stored, ensure_ascii=False), item_id)
+        else:   # a note alone: the row stands as it was
+            write, params = "SELECT 1", ()
+        await events.apply(self.db, item_id, "status" if "status" in cols else "update", by, write, params,
+                           changes=({**changes, "was": was} if was else changes) or None, note=note, status=cols.get("status"),
+                           cause=cause, effective_at=effective_at)
         if changes:
             await self._link_mentions(item_id, by, title, *clean.values())
         await trail.emit("item", by, ref=ref(item), form=item["form"], action="update")
@@ -194,18 +203,18 @@ class Items:
     async def link(self, from_id: int, to_id: int, relation: str, by: str) -> None:
         if not await self.get(from_id) or not await self.get(to_id):
             raise FormError("both items must exist")
-        await self.db.execute(
-            "INSERT OR IGNORE INTO item_links (from_id, to_id, relation, by) VALUES (?, ?, ?, ?)", (from_id, to_id, relation, by))
+        await events.link(self.db, from_id, to_id, relation, by)
 
     async def _link_mentions(self, item_id: int, by: str, *texts) -> None:
         for form, other in mentions(*texts):
             if other != item_id and await self.db.fetchone("SELECT 1 FROM items WHERE id = ? AND form = ?", (other, form)):
-                await self.db.execute("INSERT OR IGNORE INTO item_links (from_id, to_id, relation, by) VALUES (?, ?, 'mentions', ?)",
-                                      (item_id, other, by))
+                await events.link(self.db, item_id, other, "mentions", by)
 
-    async def _log(self, item_id: int, by: str, status: str | None, changes: dict | None, note: str | None) -> None:
-        await self.db.insert("item_log", item_id=item_id, by=by, status=status,
-                             changes=json.dumps(changes, ensure_ascii=False, default=str) if changes else None, note=note)
+    async def tally(self, item_id: int, field: str) -> None:
+        """Counts one more of something about an item (a rule's hits): logged, but not history the roles read."""
+        await events.apply(self.db, item_id, "tally", "system",
+                           f"UPDATE items SET data = json_set(data, '$.{field}', coalesce(json_extract(data, '$.{field}'), 0) + 1) WHERE id = ?",
+                           (item_id,), changes={field: "+1"})
 
     # --- in words -----------------------------------------------------------------------------
 

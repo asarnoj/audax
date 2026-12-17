@@ -84,6 +84,13 @@ async def test_capture_brings_the_conversation_up_to_the_moment(tmp_path, monkey
     await live.execute("UPDATE bookings SET status = 'sent', sent_at = '2030-01-02 14:00:05' WHERE title = 'skickas 14'")
     await live.insert("bookings", kind="promise", title="ny", body="b", due_at="2030-01-03T09:00:00+00:00", requested_by="assistant",
                       created_at="2030-01-02 11:00:00")
+    from freezegun import freeze_time
+
+    from agent.items import Items
+    with freeze_time("2030-01-02 11:00:00"):
+        aim = await Items(live).create("aim", "Mål", "director", kind="goal", owner="director")
+    with freeze_time("2030-01-02 13:00:00"):
+        await Items(live).update(aim, "director", status="paused", note="efter ögonblicket")
     await live.close()
     monkeypatch.setattr(replay, "HOME", home)
     monkeypatch.setattr(replay, "CASES", tmp_path / "cases")
@@ -97,6 +104,7 @@ async def test_capture_brings_the_conversation_up_to_the_moment(tmp_path, monkey
     assert texts == ["före", "samma dag"]   # the day's conversation up to the moment, and nothing after
     booked = dict(sqlite3.connect(snap).execute("SELECT title, status FROM bookings"))
     assert booked == {"skickas 09": "sent", "skickas 14": "planned", "ny": "planned"}   # as they stood at the moment
+    assert sqlite3.connect(snap).execute("SELECT status FROM items").fetchall() == [("active",)]   # from the log, at the moment
 
 
 def test_the_suite_holds_on_a_failing_case_but_not_on_a_target(tmp_path, monkeypatch):

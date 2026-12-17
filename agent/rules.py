@@ -109,8 +109,7 @@ async def screen(db: Database, rows: list, tz: str = "Europe/Stockholm") -> dict
                     continue
                 if rule.get("action") == "drop" and matches(condition, text):
                     out[row["id"]] = f"Regel #G{rule['id']}: {rule.get('reason', '')}"
-                    await db.execute("UPDATE items SET data = json_set(data, '$.hits', coalesce(json_extract(data, '$.hits'), 0) + 1) WHERE id = ?",
-                                     (rule["id"],))
+                    await Items(db).tally(rule["id"], "hits")
                     break
         batch_urls.add(url)
         batch_titles.setdefault(title, host)

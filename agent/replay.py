@@ -51,6 +51,7 @@ from pathlib import Path
 import yaml
 
 from agent.config import HOME, INSTANCE
+from agent.events import REBUILD
 
 CASES = INSTANCE / "cases"
 ROLES = ("director understand", "director reflect", "manager", "researcher plan", "assistant night", "chat", "deliver", "desk")
@@ -337,6 +338,11 @@ def capture(name: str, at: str, run: str, text: str = "") -> Path:
             con.execute(   # a booking that went out before `at` had gone out then (when one was cancelled is not kept)
                 "UPDATE main.bookings SET status = l.status, sent_at = l.sent_at, message_id = l.message_id FROM live.bookings l "
                 "WHERE l.id = main.bookings.id AND l.status = 'sent' AND l.sent_at <= ?", (at,))
+            if con.execute("SELECT 1 FROM main.sqlite_master WHERE name = 'item_events'").fetchone():   # the log (steg 1):
+                con.execute("INSERT OR IGNORE INTO main.item_events SELECT * FROM live.item_events WHERE recorded_at > ? AND recorded_at <= ?",
+                            span)   # the items exactly as they stood at `at`
+                for sql in REBUILD:
+                    con.execute(sql, {"until": at})
             con.commit()
             con.execute("DETACH DATABASE live")
             con.close()

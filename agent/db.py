@@ -696,10 +696,44 @@ MIGRATIONS: list[str] = [
         data TEXT NOT NULL     -- JSON: measure() and engine()
     );
     """,
+    # 36: the log of what happened to the items, which the rows are a cache of (agent/events.py, omgång 19 steg 1).
+    # The history so far is kept as the events it was (no states); each item and link gets a start event with its state.
+    """
+    CREATE TABLE item_events (
+        id INTEGER PRIMARY KEY,
+        recorded_at TEXT NOT NULL DEFAULT (datetime('now')),   -- when the office learned it
+        effective_at TEXT,                                     -- when it held, if not then (e.g. when the owner said it)
+        item_id INTEGER NOT NULL,
+        op TEXT NOT NULL,                                      -- start|create|update|status|link|tally
+        before TEXT,                                           -- JSON: the row before
+        after TEXT,                                            -- JSON: the row after (a link: the link)
+        changes TEXT,                                          -- JSON: what changed, in the writer's terms
+        note TEXT,
+        status TEXT,                                           -- the new status, when it changed
+        by TEXT,
+        run_id INTEGER,
+        cause TEXT                                             -- what led to it: a message, a point, an outcome
+    );
+    CREATE INDEX item_events_item ON item_events(item_id);
+    INSERT INTO item_events (id, recorded_at, item_id, op, changes, note, status, by, run_id)
+        SELECT id, created_at, item_id,
+               CASE WHEN json_extract(changes, '$.created') THEN 'create' WHEN status IS NOT NULL THEN 'status' ELSE 'update' END,
+               changes, note, status, by, run_id
+        FROM item_log ORDER BY id;
+    INSERT INTO item_events (item_id, op, after, by)
+        SELECT id, 'start', json_object('form', form, 'kind', kind, 'title', title, 'status', status, 'owner', owner, 'parent_id', parent_id, 'source', source, 'review_at', review_at, 'valid_until', valid_until, 'data', data, 'by', by, 'run_id', run_id, 'created_at', created_at, 'updated_at', updated_at), 'system' FROM items ORDER BY id;
+    INSERT INTO item_events (item_id, op, after, by)
+        SELECT from_id, 'link', json_object('from_id', from_id, 'to_id', to_id, 'relation', relation, 'by', by, 'created_at', created_at), 'system'
+        FROM item_links ORDER BY created_at;
+    DROP TABLE item_log;
+    CREATE VIEW item_log AS
+        SELECT id, item_id, recorded_at AS created_at, by, run_id, status, changes, note FROM item_events
+        WHERE op IN ('create', 'update', 'status');
+    """,
 ]
 
 # Tables whose rows carry the id of the run that wrote them (agent/trail.py).
-STAMPED = {"posts", "decisions", "candidates", "messages", "bookings", "events", "items", "item_log", "feedback"}
+STAMPED = {"posts", "decisions", "candidates", "messages", "bookings", "events", "items", "item_events", "feedback"}
 
 
 def _clocked(name: str, plain: sqlite3.Connection):

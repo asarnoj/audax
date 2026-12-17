@@ -16,6 +16,9 @@ from zoneinfo import ZoneInfo
 
 from agent.config import load_settings
 from agent.db import Database
+from agent.events import CHECK_KEY
+
+LOG_PROBLEM = "Posterna skiljer sig från sin logg"   # agent/events.py: an engine fault
 
 WEEKDAYS = ["mån", "tis", "ons", "tor", "fre", "lör", "sön"]
 
@@ -72,6 +75,9 @@ class Inspector:
         breaker = await self.db.kv_get("outbox.breaker")
         if breaker and datetime.fromisoformat(breaker) > datetime.now(ZoneInfo("UTC")) - timedelta(hours=2):
             problems.append("Utskicken höll inne: ovanligt många meddelanden på en timme, något kan loopa (se audax decisions)")
+        check = json.loads(await self.db.kv_get(CHECK_KEY) or "{}")
+        if check.get("differ") or check.get("links_differ"):
+            problems.append(f"{LOG_PROBLEM} ({len(check.get('differ', []))} poster, {check.get('links_differ', 0)} länkar, {check['at'][:16]})")
         if reported:
             problems += [self.report_line(r)[:200] for r in (await self.reported())[-3:]]
         last_any = await self.db.fetchone("SELECT max(created_at) AS t FROM claude_runs WHERE is_error = 0")
