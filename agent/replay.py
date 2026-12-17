@@ -202,8 +202,9 @@ async def _trial(sandbox: Path) -> None:
 # --- capture and run -----------------------------------------------------------------------------
 
 def capture(name: str, at: str, run: str) -> Path:
-    """A new case from production: the newest backup taken before `at`, and the memory as it was then. What the
-    backup misses (written between it and `at`) is shown, so the case's author can judge whether it matters."""
+    """A new case from production: the newest backup taken before `at`, and the memory at `at` (its git history has
+    every moment; the database only its nightly backups). What the backup misses (written between it and `at`) is
+    shown, so the case's author can judge whether it matters."""
     when = datetime.fromisoformat(at).replace(tzinfo=UTC)
     backups = sorted((p for p in (HOME / "data" / "backups").glob("agent-*.db")
                       if datetime.fromtimestamp(p.stat().st_mtime, UTC) <= when), key=lambda p: p.stat().st_mtime)
@@ -217,7 +218,7 @@ def capture(name: str, at: str, run: str) -> Path:
     if not snap.exists():
         with open(backup, "rb") as src, gzip.open(snap, "wb") as dst:
             shutil.copyfileobj(src, dst)
-    commit = subprocess.run(["git", "-C", str(HOME / "workspace" / "memory"), "rev-list", "-1", f"--before={taken.isoformat()}", "HEAD"],
+    commit = subprocess.run(["git", "-C", str(HOME / "workspace" / "memory"), "rev-list", "-1", f"--before={when.isoformat()}", "HEAD"],
                             capture_output=True, text=True, check=True).stdout.strip()
     live = sqlite3.connect(f"file:{HOME / 'data' / 'agent.db'}?mode=ro", uri=True)
     span = (taken.strftime("%Y-%m-%d %H:%M:%S"), at)
