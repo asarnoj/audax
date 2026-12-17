@@ -146,15 +146,18 @@ async def _grade(case: Case, db, gate, runs: list[int], log: int) -> list[dict]:
                                                      ("min", lambda a, b: a >= b)) if k in spec)
             results.append({"sql": spec["query"][:80], "pass": ok, "got": got})
         elif kind == "model":
-            writes = await db.fetchall(
-                "SELECT l.item_id, i.form, l.status, i.title, l.changes, l.note FROM item_log l JOIN items i ON i.id = l.item_id "
-                "WHERE l.id > ? ORDER BY l.id", (log,))
+            touched = await db.fetchall(
+                "SELECT i.id, i.form, i.status, i.owner, i.parent_id, i.review_at, i.title, "
+                "group_concat(coalesce(l.changes, '') || ' ' || coalesce(l.note, ''), ' | ') AS what, min(l.id) = ("
+                "SELECT min(id) FROM item_log WHERE item_id = i.id) AS made FROM item_log l JOIN items i ON i.id = l.item_id "
+                "WHERE l.id > ? GROUP BY i.id ORDER BY min(l.id)", (log,))
             answers = await db.fetchall("SELECT key, decision, answer FROM docket WHERE answered_at >= ?", (case.at,))   # the clock began at `at`
             summary = await db.fetchall(f"SELECT kind, summary, output FROM claude_runs WHERE id IN ({marks})", runs)
             prompt = (f"You grade one run of a role in an office of AI roles that works for its owner. The standard:\n{spec}\n\n"
                       f"The run happened at {case.at} UTC: judge every date against that moment, not against today's date. "
-                      f"Judge what the run did, not what it said it would do. What it wrote:\n"
-                      + "\n".join(f"- #{w['item_id']} {w['form']} {w['status'] or ''} {w['title']} {w['changes'] or ''} {w['note'] or ''}"[:600] for w in writes)
+                      f"Judge what the run did, not what it said it would do. What it created or changed, as it stands after the run:\n"
+                      + "\n".join(f"- #{t['id']} {'created' if t['made'] else 'changed'} {t['form']} ({t['status']}, owner {t['owner']}, "
+                                  f"under #{t['parent_id']}, dated {t['review_at'] or '-'}): {t['title']} — {t['what']}"[:700] for t in touched)
                       + "\n\nPoints it answered:\n" + "\n".join(f"- {a['key']}: {a['decision']} {a['answer']}"[:400] for a in answers)
                       + "\n\nIts own account:\n" + "\n".join(f"{s['kind']}: {s['summary'] or (s['output'] or '')[:2000]}" for s in summary))
             r = await gate.run(ClaudeTask(kind="replay_grade", prompt=prompt, priority=Priority.BACKGROUND, model="sonnet",
