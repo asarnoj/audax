@@ -131,13 +131,15 @@ async def _role(run: str, text: str, settings, db, gate, memory):
     from agent.schedule import Schedule
 
     if run in ("chat", "deliver"):
-        from agent.chat import SESSION_KEY, ChatSession, Incoming
+        from agent.chat import SEED_KEY, SESSION_KEY, ChatSession, Incoming
         from agent.pipeline.outbox import AlreadySaid
 
         async def typing() -> None:
             return None
         session = ChatSession(settings, db, gate, memory, _sender(db), typing, Schedule(settings, db, [], 21))
-        await db.kv_set(SESSION_KEY, None)   # the session lives in the real workspace; a sandbox starts from the summary
+        await db.kv_set(SESSION_KEY, None)   # the session lives in the real workspace; a sandbox starts as a new one does
+        if not await db.kv_get(SEED_KEY):     # from the summary and the latest messages
+            await db.kv_set(SEED_KEY, "(no summary kept; the latest messages follow)")
         if run == "chat":
             row = await db.insert("messages", telegram_message_id=0, direction="in", text=text)
             session.submit(Incoming(text=text, message_row_id=row))
