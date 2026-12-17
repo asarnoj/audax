@@ -63,6 +63,8 @@ CALLS: dict[str, Call] = {
                     "prompts/manager.md", "models.manager", "memory (read); its own files are written from its answer", "the night sweep, last step; when woken by the owner's words"),
     "outcome_grade": Call("Tooling", "Judge from the outside how the office's own contacts landed: useful, unclear, wrong, unwanted or silent, the reply and what the owner did (agent/outcomes.py)",
                           "agent/outcomes.py", "sonnet", "none", "the night sweep, for contacts three days old or more"),
+    "migrate_views": Call("Tooling", "Split a role's texts into the claims they make and where each lives (records, views, a new belief), once per instance (agent/migrate_views.py)",
+                          "agent/migrate_views.py (PROMPT)", "opus", "none", "python -m agent.migrate_views propose <role>, by hand"),
     "replay_grade": Call("Tooling", "Grade one replayed role run against a case's standard (agent/replay.py), after the code graders",
                          "agent/replay.py (the case's rubric)", "sonnet", "none",
                          "python -m agent.replay run, by hand, in a sandbox with its own database"),
