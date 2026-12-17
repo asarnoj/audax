@@ -152,6 +152,7 @@ async def _grade(case: Case, db, gate, runs: list[int], log: int) -> list[dict]:
             answers = await db.fetchall("SELECT key, decision, answer FROM docket WHERE answered_at >= ?", (case.at,))   # the clock began at `at`
             summary = await db.fetchall(f"SELECT kind, summary, output FROM claude_runs WHERE id IN ({marks})", runs)
             prompt = (f"You grade one run of a role in an office of AI roles that works for its owner. The standard:\n{spec}\n\n"
+                      f"The run happened at {case.at} UTC: judge every date against that moment, not against today's date. "
                       f"Judge what the run did, not what it said it would do. What it wrote:\n"
                       + "\n".join(f"- #{w['item_id']} {w['form']} {w['status'] or ''} {w['title']} {w['changes'] or ''} {w['note'] or ''}"[:600] for w in writes)
                       + "\n\nPoints it answered:\n" + "\n".join(f"- {a['key']}: {a['decision']} {a['answer']}"[:400] for a in answers)
