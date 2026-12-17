@@ -46,3 +46,45 @@ async def test_model_grader_sees_what_the_run_left(tmp_path):
         assert "2030-01-02 22:00:00 UTC" in gate.prompt
     finally:
         await db.close()
+
+
+async def test_capture_brings_the_conversation_up_to_the_moment(tmp_path, monkeypatch):
+    import gzip
+    import os
+    import shutil
+    import sqlite3
+    import subprocess
+
+    import yaml
+
+    import agent.replay as replay
+
+    home = tmp_path / "home"
+    (home / "data" / "backups").mkdir(parents=True)
+    memory = home / "workspace" / "memory"
+    memory.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(memory)], check=True)
+    subprocess.run(["git", "-C", str(memory), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "m"],
+                   check=True, env={**os.environ, "GIT_COMMITTER_DATE": "2030-01-01T00:00:00+00:00", "GIT_AUTHOR_DATE": "2030-01-01T00:00:00+00:00"})
+    live = Database(home / "data" / "agent.db")
+    await live.open()
+    await live.insert("messages", telegram_message_id=0, direction="in", text="före", created_at="2030-01-02 01:00:00")
+    await live.close()
+    backup = home / "data" / "backups" / "agent-2030-01-02.db"
+    shutil.copy(home / "data" / "agent.db", backup)
+    os.utime(backup, (1893552000, 1893552000))   # 2030-01-02 02:00 UTC
+    live = Database(home / "data" / "agent.db")
+    await live.open()
+    for text, at in (("samma dag", "2030-01-02 10:00:00"), ("efter", "2030-01-02 23:00:00")):
+        await live.insert("messages", telegram_message_id=0, direction="in", text=text, created_at=at)
+    await live.close()
+    monkeypatch.setattr(replay, "HOME", home)
+    monkeypatch.setattr(replay, "CASES", tmp_path / "cases")
+    path = replay.capture("c", "2030-01-02 12:00:00", "chat", "hej")
+    case = yaml.safe_load(path.read_text())
+    assert case["input"] == "hej" and case["run"] == "chat"
+    snap = tmp_path / "snap.db"
+    with gzip.open(tmp_path / "cases" / case["snapshot"]) as src, open(snap, "wb") as dst:
+        shutil.copyfileobj(src, dst)
+    texts = [r[0] for r in sqlite3.connect(snap).execute("SELECT text FROM messages ORDER BY id")]
+    assert texts == ["före", "samma dag"]   # the day's conversation up to the moment, and nothing after
