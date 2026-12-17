@@ -104,32 +104,37 @@ def prepare(case: Case, sandbox: Path) -> None:
 ENGINE = Path(__file__).resolve().parent.parent
 
 
-FAKETIME = [Path(p) for p in ("/usr/lib/aarch64-linux-gnu/faketime/libfaketime.so.1", "/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1")]
+class _Moment:
+    """The gate a replayed role runs through. Claude Code tells the model today's date, which in a replay is the day
+    the replay runs; each task says which moment it is. (libfaketime would set the model's clock instead, but the
+    Claude Code binary hangs at start under it.)"""
 
+    def __init__(self, gate, at: str):
+        self.gate, self.at = gate, at
 
-def _model_clock(at: str) -> dict:
-    """The model's own process (Claude Code) tells it today's date. With libfaketime the whole trial, that process
-    included, starts at `at` and runs on from there, as the Python clock does; without it the model sees the real date,
-    and the trial says so."""
-    lib = next((p for p in FAKETIME if p.exists()), None)
-    if lib is None:
-        return {}
-    offset = int((datetime.fromisoformat(at).replace(tzinfo=UTC) - datetime.now(UTC)).total_seconds())
-    return {"LD_PRELOAD": str(lib), "FAKETIME": f"{offset:+d}", "FAKETIME_DONT_FAKE_MONOTONIC": "1"}
+    def __getattr__(self, name):
+        return getattr(self.gate, name)
+
+    async def run(self, task):
+        from dataclasses import replace
+
+        note = (f"\n\n# The moment\nThis run happens at {self.at} UTC. Any other date you are shown as today's date is not "
+                "the office's: go by this moment and the [time] lines.")
+        return await self.gate.run(replace(task, system_prompt_append=(task.system_prompt_append or "") + note))
 
 
 def trial(case: Case, sandbox: Path, code: Path = ENGINE) -> dict:
     """One trial in its own process, so the clock and the paths are its own from the first import. `code` is the
     engine the role runs on (another version, to see whether a change made a difference); this file drives it."""
     env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "USER") if k in os.environ}
-    env |= {"AUDAX_HOME": str(sandbox), "TELEGRAM_TOKEN": "0:replay", "TELEGRAM_CHAT_ID": "0"} | _model_clock(case.at)
+    env |= {"AUDAX_HOME": str(sandbox), "TELEGRAM_TOKEN": "0:replay", "TELEGRAM_CHAT_ID": "0"}
     start = "import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
     done = subprocess.run([sys.executable, "-c", start, __file__, "_trial", str(sandbox)], env=env,
                           cwd=code, capture_output=True, text=True)
     out = sandbox / "trial.json"
     if not out.exists():
         return {"ok": False, "error": (done.stderr or done.stdout)[-2000:]}
-    return json.loads(out.read_text()) | {"model_clock": "FAKETIME" in env}
+    return json.loads(out.read_text())
 
 
 # --- inside the trial ----------------------------------------------------------------------------
@@ -257,7 +262,7 @@ async def _trial(sandbox: Path) -> None:
         log = (await db.fetchone("SELECT coalesce(max(id), 0) AS n FROM item_log"))["n"]
         msg = (await db.fetchone("SELECT coalesce(max(id), 0) AS n FROM messages"))["n"]
         with freeze_time(case.at, tick=True):
-            output = await _role(case.run, case.input, settings, db, gate, memory)
+            output = await _role(case.run, case.input, settings, db, _Moment(gate, case.at), memory)
             runs = [r["id"] for r in await db.fetchall("SELECT id FROM claude_runs WHERE id > ? ORDER BY id", (first,))]
             errors = 0
             for r in await db.fetchall(f"SELECT transcript FROM claude_runs WHERE id IN ({','.join('?' * len(runs)) or 'NULL'})", runs):

@@ -104,3 +104,19 @@ def test_the_suite_holds_on_a_failing_case_but_not_on_a_target(tmp_path, monkeyp
     assert replay.suite()
     passed["a"] = False
     assert not replay.suite()
+
+
+async def test_a_replayed_task_is_told_its_moment():
+    from agent.claude_gate import ClaudeTask, Priority
+    from agent.replay import _Moment
+
+    class Gate:
+        paused = False
+
+        async def run(self, task):
+            return task
+
+    moment = _Moment(Gate(), "2030-01-02 03:04:05")
+    task = await moment.run(ClaudeTask(kind="manager", prompt="p", priority=Priority.BACKGROUND, system_prompt_append="rules"))
+    assert task.system_prompt_append.startswith("rules") and "2030-01-02 03:04:05 UTC" in task.system_prompt_append
+    assert moment.paused is False
