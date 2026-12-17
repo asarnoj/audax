@@ -14,7 +14,7 @@ shown to the owner.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 
 ROLES = ("assistant", "director", "researcher", "manager")
@@ -83,7 +83,9 @@ FORMS: dict[str, Form] = {f.name: f for f in (
             Field("next_step", help="Swedish, short", max=250),
             Field("takes", "takes", help="a goal's or project's prerequisites: one line per thing that has to be made, gathered "
                   "or learned before it can be reached, as 'what · how long it takes to prepare · har: ja|nej|delvis|okänt · "
-                  "före: a date, an #id or -', e.g. 'Portfolio med 10 mönster · 4 veckor · har: okänt · före: #S12'", max=700),
+                  "före: a date, an #id or -', e.g. 'Portfolio med 10 mönster · 4 veckor · har: okänt · före: #S12'. "
+                  "An #id is a date with a source and moves only with it; your own date may move later only as a slip, "
+                  "with the reason in the note, and the line keeps the first date", max=700),
             Field("deadline", "date"),
             Field("remind_at", "date", help="an opportunity not yet applied to: when a nudge would help most"),
             Field("organization"),
@@ -348,22 +350,26 @@ UNITS = {"dag": 1, "dagar": 1, "day": 1, "days": 1, "vecka": 7, "veckor": 7, "we
 HAS = {"ja": "ja", "yes": "ja", "nej": "nej", "no": "nej", "delvis": "delvis", "partly": "delvis", "okänt": "okänt", "unknown": "okänt"}
 TAKES_LINE = re.compile(
     r"^(?P<what>.+?)\s*[·|]\s*(?P<n>\d+)\s*(?P<unit>[a-zåäö]+)\s*[·|]\s*(?:has|har)\s*:?\s*(?P<has>[a-zåäö]+)\s*[·|]\s*"
-    r"(?:before|före)\s*:?\s*(?P<before>\d{4}-\d\d-\d\d|#[A-Z]\d+|[-—])\s*$", re.I)
+    r"(?:before|före)\s*:?\s*(?P<before>\d{4}-\d\d-\d\d|#[A-Z]\d+|[-—])"
+    r"(?:\s*\((?:flyttad från|moved from)\s+(?P<moved>\d{4}-\d\d-\d\d)\))?\s*$", re.I)
 
 
 @dataclass(frozen=True)
 class Need:
     """One thing an aim takes: what, how many days it takes to prepare, whether the owner has it, and what it must be
-    ready before (a day, an item, or nothing known)."""
+    ready before (a day, an item, or nothing known). `moved_from`: the first day of the office's own that it had,
+    when that has slipped (agent/forms.py, slips)."""
     what: str
     days: int
     has: str
     before: str | None
+    moved_from: str | None = None
 
     def line(self) -> str:
         n, unit = (self.days // 30, ("månad", "månader")) if self.days >= 30 and self.days % 30 == 0 else \
                   (self.days // 7, ("vecka", "veckor")) if self.days >= 7 and self.days % 7 == 0 else (self.days, ("dag", "dagar"))
-        return f"{self.what} · {n} {unit[n != 1]} · har: {self.has} · före: {self.before or '-'}"
+        moved = f" (flyttad från {self.moved_from})" if self.moved_from else ""
+        return f"{self.what} · {n} {unit[n != 1]} · har: {self.has} · före: {self.before or '-'}{moved}"
 
 
 def takes(text: str | None) -> list[Need]:
@@ -380,11 +386,39 @@ def takes(text: str | None) -> list[Need]:
             bad.append(line[:80])
             continue
         before = m["before"] if m["before"] not in ("-", "—") else None
-        out.append(Need(m["what"].strip(), int(m["n"]) * unit, has, before.upper() if before and before.startswith("#") else before))
+        out.append(Need(m["what"].strip(), int(m["n"]) * unit, has, before.upper() if before and before.startswith("#") else before,
+                        m["moved"]))
     if bad:
         raise ValueError("each line reads 'what · how long to prepare (N dagar|veckor|månader) · har: ja|nej|delvis|okänt · "
                          "före: YYYY-MM-DD, #id or -'; these don't: " + " / ".join(repr(b) for b in bad))
     return out
+
+
+def slips(old: str | None, new: str | None) -> tuple[str, list[str], list[str]]:
+    """What a change to `takes` does to its dates (omgång 19: a check that counts days was met by moving the days).
+
+    A day with a source (#id: a deadline, an opportunity, a step) is not the office's to move: it moves when its source
+    does. A day of the office's own may move later, but that is a slip and is kept as one: the line remembers the first
+    day ("flyttad från"), so every view shows it, and the writer says why. Returns the new text with that kept, what
+    can't be done, and the slips."""
+    try:
+        before = {n.what.casefold(): n for n in takes(old)}
+    except ValueError:
+        before = {}
+    lines, problems, slipped = [], [], []
+    for n in takes(new):
+        o = before.get(n.what.casefold())
+        sourced = lambda x: bool(x) and x.startswith("#")
+        if o and sourced(o.before) and n.before != o.before and not sourced(n.before):
+            problems.append(f"'{n.what}' must be ready before {o.before}, a day with a source: it moves only when "
+                            f"{o.before} does. If it no longer holds, point to what replaced it or remove the line")
+        elif o and o.before and not sourced(o.before) and not sourced(n.before) and (n.before or "9999") > o.before:
+            n = replace(n, moved_from=o.moved_from or o.before)
+            slipped.append(f"'{n.what}' {n.moved_from} → {n.before or '-'}")
+        elif o and o.moved_from and not n.moved_from and n.before != o.moved_from and not sourced(n.before):
+            n = replace(n, moved_from=o.moved_from)   # a rewrite keeps the first day
+        lines.append(n.line())
+    return "\n".join(lines), problems, slipped
 
 
 def _value(f: Field, value):

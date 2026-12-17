@@ -390,3 +390,35 @@ async def test_a_line_for_a_dated_opportunity_counts_back_from_it_and_one_passed
     goal, _ = await plan_with(db, f"Portfolio · 2 veckor · har: delvis · före: #S{pursuit}\nCV · 1 dag · har: nej · före: 2026-12-01", "2027-01-01")
     sig, lines = await points.passed_in(db, await items.get(goal), date(2026, 12, 10))
     assert sig == ["2026-12-01"]   # the passed line only: the other still points forward
+
+
+def test_a_day_with_a_source_stays_and_the_office_s_own_day_slips_visibly():
+    from agent.forms import slips, takes
+
+    old = "CV · 2 dagar · har: nej · före: 2026-12-12\nPortfolio · 4 veckor · har: okänt · före: #S12"
+    text, problems, slipped = slips(old, "CV · 2 dagar · har: nej · före: 2026-12-18\nPortfolio · 4 veckor · har: okänt · före: #S12")
+    assert not problems and slipped == ["'CV' 2026-12-12 → 2026-12-18"]
+    assert "före: 2026-12-18 (flyttad från 2026-12-12)" in text
+    assert takes(text)[0].moved_from == "2026-12-12"   # the kept first day reads back
+    again, _, more = slips(text, text.replace("2026-12-18", "2026-12-20"))   # a second slip keeps the first day
+    assert "(flyttad från 2026-12-12)" in again and more == ["'CV' 2026-12-12 → 2026-12-20"]
+    kept, _, none = slips(text, text.replace(" (flyttad från 2026-12-12)", ""))   # a rewrite can't drop it
+    assert "(flyttad från 2026-12-12)" in kept and not none
+    _, _, earlier = slips(old, old.replace("2026-12-12", "2026-12-10"))   # sooner is no slip
+    assert not earlier
+    for escape in ("2027-01-30", "-"):   # a source's day can't be swapped for one of the office's own
+        _, problems, _ = slips(old, old.replace("#S12", escape))
+        assert problems and "#S12" in problems[0]
+    _, problems, _ = slips(old, old.replace("#S12", "#S14"))   # pointing to what replaced it is fine
+    assert not problems
+
+
+async def test_a_role_that_moves_its_own_day_says_why(db):
+    items = Items(db)
+    aim = await items.create("aim", "Jobb", "director", kind="goal", owner="director",
+                             data={"takes": "CV · 2 dagar · har: nej · före: 2030-01-12"})
+    with pytest.raises(FormError, match="slip"):
+        await items.update(aim, "director", data={"takes": "CV · 2 dagar · har: nej · före: 2030-01-18"}, check_rights=True)
+    await items.update(aim, "director", data={"takes": "CV · 2 dagar · har: nej · före: 2030-01-18"},
+                       note="Ägaren är bortrest till 15/1", check_rights=True)
+    assert "före: 2030-01-18 (flyttad från 2030-01-12)" in (await items.get(aim))["takes"]

@@ -14,7 +14,7 @@ from datetime import date
 
 from agent import trail
 from agent.db import Database
-from agent.forms import CORE, FORMS, LETTERS, FormError, check, may
+from agent.forms import CORE, FORMS, LETTERS, FormError, check, may, slips
 
 
 MENTION = re.compile(r"#([" + "".join(LETTERS) + r"])(\d+)\b")
@@ -144,6 +144,13 @@ class Items:
                                                review_at=review_at, creating=False, sized=check_rights)
         row = await self.db.fetchone("SELECT data FROM items WHERE id = ?", (item_id,))
         stored = json.loads(row["data"] or "{}")
+        if clean.get("takes") and clean["takes"] != stored.get("takes"):   # its days move only as the form allows
+            clean["takes"], problems, slipped = slips(stored.get("takes"), clean["takes"])
+            if problems:
+                raise FormError("; ".join(problems) + ".")
+            if slipped and check_rights and not (note or "").strip():
+                raise FormError(f"{', '.join(slipped)} is a slip: give a note saying why the day moved. The line keeps "
+                                "the first day, so it shows that it slipped")
         changes: dict = {}
         was: dict = {}   # a text written over is kept in the history, so the field can hold only where it stands (omgång 16)
         for k, v in clean.items():
