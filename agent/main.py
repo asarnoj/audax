@@ -38,7 +38,7 @@ from agent.reload import ConfigWatcher
 from agent.research import Researcher, load_research
 from agent.research_plan import ResearchPlanner
 from agent.assistant_night import AssistantNight
-from agent import audit, outcomes
+from agent import audit, baseline, outcomes
 from agent.night import Night
 from agent import site
 from agent.config import INSTANCE
@@ -423,6 +423,7 @@ async def serve(settings, db: Database) -> None:
 
     async def outcomes_step() -> bool:   # how the contacts landed, in shadow (agent/outcomes.py, omgång 19 steg 0)
         await outcomes.grade(db, gate)
+        await baseline.keep(db)   # once a week, after the night's grading
         return True
 
     night = Night(

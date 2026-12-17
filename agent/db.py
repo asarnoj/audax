@@ -688,6 +688,14 @@ MIGRATIONS: list[str] = [
         graded_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     """,
+    # 35: the week's numbers, measured against the rebuild's baseline (agent/baseline.py, omgång 19).
+    """
+    CREATE TABLE baseline (
+        at TEXT PRIMARY KEY,   -- when the week was measured (UTC)
+        days INTEGER NOT NULL,
+        data TEXT NOT NULL     -- JSON: measure() and engine()
+    );
+    """,
 ]
 
 # Tables whose rows carry the id of the run that wrote them (agent/trail.py).
