@@ -88,3 +88,19 @@ async def test_capture_brings_the_conversation_up_to_the_moment(tmp_path, monkey
         shutil.copyfileobj(src, dst)
     texts = [r[0] for r in sqlite3.connect(snap).execute("SELECT text FROM messages ORDER BY id")]
     assert texts == ["före", "samma dag"]   # the day's conversation up to the moment, and nothing after
+
+
+def test_the_suite_holds_on_a_failing_case_but_not_on_a_target(tmp_path, monkeypatch):
+    import yaml
+
+    import agent.replay as replay
+
+    monkeypatch.setattr(replay, "CASES", tmp_path)
+    for name, target in (("a", ""), ("b", "steg 3")):
+        (tmp_path / f"{name}.yaml").write_text(yaml.safe_dump({"name": name, "snapshot": "s", "memory": "m", "at": "2030-01-01 00:00:00",
+                                                               "run": "manager", "target": target}))
+    passed = {"a": True, "b": False}
+    monkeypatch.setattr(replay, "run", lambda n, k, code: {"pass": passed[n], "passed": int(passed[n]), "k": 1, "cost": 0.1})
+    assert replay.suite()
+    passed["a"] = False
+    assert not replay.suite()

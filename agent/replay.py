@@ -6,6 +6,7 @@ A case is a file in the instance's cases/ folder:
     name: what it is about
     why: what happened, so the case can be read on its own
     calibration: how its model grader was checked against a person's labels
+    target: set while the case describes where the office is going rather than what it already does
     snapshot: snapshots/agent-2026-12-11.db.gz   # the database before the run, relative to cases/
     memory: a3ebc7e                             # the memory repo's commit
     at: "2026-12-11 22:44:30"                   # the clock, UTC
@@ -66,7 +67,8 @@ class Case:
     run: str
     why: str = ""
     input: str = ""
-    calibration: str = ""   # how the model grader was checked against a person's labels
+    calibration: str = ""
+    target: str = ""        # a behaviour the office is meant to reach (e.g. "steg 3"): reported, but it blocks nothing yet   # how the model grader was checked against a person's labels
     k: int = 3
     expect: list = field(default_factory=list)
 
@@ -340,6 +342,19 @@ def run(name: str, k: int | None = None, code: Path = ENGINE) -> dict:
     return result
 
 
+def suite(k: int | None = None, code: Path = ENGINE, only: list[str] | None = None) -> bool:
+    """Every case of this instance. True when every case that is not a target passed all its trials: the bar a change
+    meets before it is deployed (instance/granskning/2026-12-17-omgang-19-ombyggnad.md, avsnitt 4)."""
+    names = sorted(p.stem for p in CASES.glob("*.yaml") if not only or p.stem in only)
+    results = [(Case.load(n), run(n, k, code)) for n in names]
+    print("\ncase | pass^k | target")
+    for case, r in results:
+        print(f"{case.name} | {r['passed']}/{r['k']} | {case.target or '-'}")
+    held = [c.name for c, r in results if not c.target and not r["pass"]]
+    print(f"total ${sum(r['cost'] for _, r in results):.2f}; " + (f"failing: {', '.join(held)}" if held else "all cases pass"))
+    return not held
+
+
 def main() -> None:
     if len(sys.argv) > 2 and sys.argv[1] == "_trial":
         asyncio.run(_trial(Path(sys.argv[2])))
@@ -355,8 +370,17 @@ def main() -> None:
     r.add_argument("name")
     r.add_argument("--k", type=int)
     r.add_argument("--code", type=Path, default=ENGINE, help="the engine to run the role on (default: this one)")
+    s = sub.add_parser("suite", help="every case of this instance")
+    s.add_argument("names", nargs="*", help="only these cases")
+    s.add_argument("--k", type=int)
+    s.add_argument("--code", type=Path, default=ENGINE)
     a = p.parse_args()
-    capture(a.name, a.at, a.run, a.input) if a.cmd == "capture" else run(a.name, a.k, a.code.resolve())
+    if a.cmd == "capture":
+        capture(a.name, a.at, a.run, a.input)
+    elif a.cmd == "run":
+        run(a.name, a.k, a.code.resolve())
+    else:
+        sys.exit(0 if suite(a.k, a.code.resolve(), a.names) else 1)
 
 
 if __name__ == "__main__":
