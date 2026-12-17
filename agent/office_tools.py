@@ -288,8 +288,9 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
         return _text(text or "[internal] No such item.")
 
     tools = [forms, find, read, create, update, link, find_out, follow, answer, thread]
-    if memory is not None:
-        from agent import texts
+    from agent import texts
+
+    if memory is not None and any(t.owner == role for t in texts.owned_by(role)):   # a role whose texts are all views (agent/views.py) has none to edit
 
         @tool(
             "text",

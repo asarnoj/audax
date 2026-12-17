@@ -77,8 +77,6 @@ async def test_apply_writes_the_picture_posts_ideas_lessons_dates_and_its_accoun
         trail.attach(None)
         trail.current_run.set(None)
 
-    now_md = (memory.path / "direction" / "now.md").read_text()
-    assert now_md.startswith("# Nu\nTenta") and "## Datum (skrivs av koden)" in now_md   # the dates can't be lost in a rewrite
     assert "Kursers status och datum kontrolleras" in (memory.path / "lardomar.md").read_text()
     [order] = await Posts(db).inbox("researcher")  # Director orders; Researcher owns missions and sources
     assert order["kind"] == "order" and order["from_owner"] == 1 and woken == ["researcher"]  # the owner's words started it
@@ -125,19 +123,21 @@ async def test_the_reflection_thinks_on_a_current_picture_and_leaves_the_points_
 
 
 
-async def test_empty_person_md_triggers_first_picture_from_whole_history(env, tmp_path):
+async def test_no_interpretation_yet_triggers_first_picture_from_whole_history(env, tmp_path):
+    from agent.items import Items
+
     db, memory, *_ = env
-    (memory.path / "direction" / "person.md").write_text("# Personen\n\n## Vad hen vill\n<!-- kommentar -->\n")
     await db.execute("INSERT INTO messages (telegram_message_id, direction, text, created_at) VALUES (1, 'in', 'jag vill bygga saker som folk använder', datetime('now', '-20 days'))")
     calls = []
     d = director(db, memory, tmp_path, structured=BASE, calls=calls)
     await d.db.kv_set("director.last_understand", datetime.now().isoformat())  # last pass just now
     await d.run("understand")
-    assert "person.md is empty" in calls[0].prompt and "folk använder" in calls[0].prompt
+    assert "no picture of the person yet" in calls[0].prompt and "folk använder" in calls[0].prompt
 
-    (memory.path / "direction" / "person.md").write_text("# Personen\n\n## Vad hen vill\n- Bygga saker som används\n")
+    await Items(db).create("belief", "Bygger hellre än planerar", "director", kind="pattern", owner="director",
+                           source={"type": "inferred"}, data={"observations": "2026-10-01: byggde en app på en helg"})
     await d.run("understand")
-    assert "person.md är tom" not in calls[1].prompt and "folk använder" not in calls[1].prompt
+    assert "no picture of the person yet" not in calls[1].prompt and "folk använder" not in calls[1].prompt
 
 
 class FakeMail:

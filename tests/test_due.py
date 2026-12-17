@@ -6,7 +6,7 @@ import pytest
 
 from agent import trail
 from agent.db import Database
-from agent.due import Calendar, dates_text, review, write_now
+from agent.due import Calendar, dates_text, review
 from agent.items import Items
 
 TZ = ZoneInfo("Europe/Stockholm")
@@ -91,15 +91,10 @@ async def test_the_review_shows_what_is_due_running_waiting_and_the_balance(db):
     assert "Dags nu" in researcher and "Kolla att Collide" in researcher
 
 
-async def test_the_dates_in_now_md_come_from_the_items_and_survive_a_rewrite(db, tmp_path):
+async def test_the_dates_come_from_the_items(db):
     await plan(db)
-    path = tmp_path / "now.md"
-    await write_now(db, path, NOW, "# Nu\nTentan klar.")
-    text = path.read_text()
-    assert text.startswith("# Nu\nTentan klar.") and "## Datum (skrivs av koden)" in text and "sista dag för #S1 Medgrundare före jul" in text
-    await write_now(db, path, NOW, "# Nu\nNy text.\n\n## Datum (skrivs av koden)\n- gammalt som Director kopierade")
-    assert "gammalt" not in path.read_text() and "Avstämning" in path.read_text()
-    assert "2026-12-15" in await dates_text(db, NOW, days=60)
+    text = await dates_text(db, NOW, days=60)
+    assert text.startswith("## Datum") and "sista dag för #S1 Medgrundare före jul" in text and "2026-12-15" in text
 
 
 async def test_a_standing_order_shows_on_both_sides_until_withdrawn(db):

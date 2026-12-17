@@ -40,9 +40,10 @@ SCHEMA = {
         "found": {"type": "array", "description": "Each thing that contradicts something else or has passed; [] if none",
                   "items": {"type": "object", "properties": {
                       "where": {"type": "string", "description": "the text to correct: an id (#S7, #U38, #T279), or a file "
-                                "(direction/now.md, direction/person.md, policy.md, arbetsminne/<role>.md), or 'mission <id>'"},
+                                "(policy.md, arbetsminne/<role>.md), or 'mission <id>'. Director's texts (direction/*, "
+                                "arbetsminne/director.md) are written from the records: name the record they come from"},
                       "role": {"type": "string", "enum": list(REVIEWED),
-                               "description": "who owns that text, if it is not an id (direction/* director, policy.md manager, "
+                               "description": "who owns that text, if it is not an id (policy.md manager, "
                                               "missions researcher, profile assistant, a working memory its role)"},
                       "says": {"type": "string", "description": "Swedish: what it says, quoted short"},
                       "but": {"type": "string", "description": "Swedish: what shows it doesn't hold: the other text with its id or "

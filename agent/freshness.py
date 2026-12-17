@@ -82,7 +82,12 @@ async def cite_points(db: Database, memory: Path, role: str) -> int:
     from agent.beliefs import weight
 
     raised = 0
-    for name, text in _texts(memory, role):
+    texts_now = _texts(memory, role)
+    names = {name for name, _ in texts_now}
+    for r in await db.fetchall("SELECT key FROM docket WHERE role = ? AND key LIKE 'cite:%' AND status = 'open'", (role,)):
+        if r["key"][5:] not in names:   # a text that became a view, or was removed: nothing of the role's to check
+            await docket.resolve(db, r["key"], "texten är inte längre rollens egen", role)
+    for name, text in texts_now:
         key = f"cite:{name}"
         checked = set()
         for r in await db.fetchall("SELECT refs FROM docket WHERE key = ? AND role = ? AND status = 'answered'", (key, role)):

@@ -20,6 +20,7 @@ KINDS = {
     "director_understand": ("director", "Daily review"),
     "director_reflect": ("director", "Reflection"),
     "triage": ("director", "Triage"),
+    "person_view": ("director", "Picture of the person"),
     "researcher_plan": ("researcher", "Planning"),
     "research": ("researcher", "Search mission"),
     "research_deep": ("researcher", "Wide search"),
@@ -40,7 +41,7 @@ KINDS = {
 TIERS = {
     "chat": 1, "builder": 2, "investigate": 2,
     "deliver": 3, "check": 3, "chat_summary": 3, "triage": 3, "dispatcher": 3, "page_extract": 3, "scout_queries": 3,
-    "assistant_night": 4, "director_understand": 4, "manager": 4,
+    "assistant_night": 4, "director_understand": 4, "manager": 4, "person_view": 4,
     "researcher_plan": 5, "research": 5, "research_deep": 5, "director_reflect": 5, "audit": 5,
 }
 

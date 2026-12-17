@@ -1,7 +1,7 @@
 """Director: what matters to the owner, and what does Audax see that they don't? (docs/MODEL.md)
 
 Two loops, both in the background, never talking to the owner directly:
-- understand (daily, Sonnet): keeps the picture (person, now), the goals and what the owner goes for (#S) current,
+- understand (daily, Sonnet): keeps the picture (its beliefs about the owner), the goals and what the owner goes for (#S) current,
   and steers the search
 - reflect (a routine, about every other day; Opus, medium effort, web search): thinks deeply, checks ideas, and occasionally
   shares one through the outbox, where the dispatcher and Manager's policy still decide when. It runs after the night's
@@ -10,10 +10,9 @@ Two loops, both in the background, never talking to the owner directly:
   no new idea came from it in eleven days.)
 
 Python gathers the facts, Claude judges and writes beliefs, aims, steps, experiments and questions with the office's
-tools during its run (agent/office_tools.py); Python applies the rest: the direction files, posts to the other roles
-(agent/posts.py),
-ideas as outbox candidates. Its working memory (memory/arbetsminne/director.md) is what makes it the same mind
-from night to night: read first, rewritten every run (docs/MODEL.md).
+tools during its run (agent/office_tools.py); Python applies the rest: posts to the other roles (agent/posts.py),
+ideas as outbox candidates. Its texts (direction/person.md, now.md, the working memory) are views of the records
+(agent/views.py); what carries it from night to night is its beliefs and the focus each run leaves (docs/MODEL.md).
 """
 
 from __future__ import annotations
@@ -26,8 +25,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from agent import crosscheck, assumptions, search_map, texts, thoughts, trail
-from agent.due import answered_since, earlier_runs, review, write_now
+from agent import crosscheck, assumptions, search_map, thoughts, trail, views
+from agent.due import answered_since, earlier_runs, review
 from agent.beliefs import add_practice
 from agent.items import Items
 from agent.office_tools import build_office_tools, describe_forms
@@ -72,13 +71,14 @@ SCHEMA = {
                       "required": ["id", "why"]},
         },
         "thoughts": thoughts.SCHEMA,
-        "working_memory": texts.WORKING_MEMORY,
+        "focus": {"type": "string", "description": "Swedish, a few lines with ids: what you are trying to find out about the owner "
+                                                   "now and how, and what you are working on; your next run starts from it"},
         "lessons": {"type": "array", "items": {"type": "string"},
                     "description": "Swedish: lessons about how the office works that every role should know; each becomes a practice belief (#U) resting on this run; usually none"},
         "summary": {"type": "string", "description": "Swedish. What you did in this run and why, briefly: the run's own account"},
         "triage_review": crosscheck.SCHEMA,
     },
-    "required": ["working_memory", "summary"],
+    "required": ["focus", "summary"],
 }
 
 
@@ -95,7 +95,6 @@ class Director:
         self._triage_shown: list[int] = []   # the sample of triage in this run's review (agent/crosscheck.py)
         self._chain_from_owner = False
         self.tz = ZoneInfo(settings.timezone)
-        self.dir = memory.path / "direction"
         self.windows = None  # async () -> str, set when windows (GitHub, notes, ...) exist
         self.github = None  # read-only GitHubReader for digging deeper during reflection
         self.web = None  # WebReader
@@ -115,7 +114,8 @@ class Director:
         since = datetime.fromisoformat(last) if last else now - timedelta(days=7 if mode == "reflect" else 2)
         if mode == "reflect":
             since = min(since, now - timedelta(days=7))
-        first_picture = self._person_empty()
+        await views.write_now(self.db, self.memory.path, now)   # the views as current as the records, for this run to read
+        first_picture = await self._no_picture()
         if first_picture:  # a first picture of a person needs the whole history, not just the latest messages
             since = now - timedelta(days=60)
         since_sql = since.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%d %H:%M:%S")
@@ -126,14 +126,13 @@ class Director:
         self._chain_from_owner = any(p["from_owner"] for p in inbox)
         context = {
             "now": f"{now:%Y-%m-%d %H:%M} ({['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][now.weekday()]})",
-            "working_memory": (self.memory.read(WORKING_MEMORY) or "(empty: this is your first run with a working memory)")
-            + await earlier_runs(self.db, "director", self.settings.timezone),
+            "working_memory": self.memory.read(WORKING_MEMORY) + await earlier_runs(self.db, "director", self.settings.timezone),
             "direction": self._direction(),
             "memory": self.memory.read("profile.md", "lardomar.md"),
             "time": await self._time(now),
             "conversation": (
-                "[person.md is empty. Build a first picture of the person from the whole history below and the memory above: "
-                "what was said, with quotes, and what you infer, as hypotheses with evidence.]\n"
+                "[There is no picture of the person yet. Build a first one from the whole history below and the memory above: "
+                "what was said (the Assistant keeps it as beliefs), and what you infer, as patterns and hypotheses with evidence.]\n"
                 if first_picture
                 else ""
             )
@@ -191,12 +190,16 @@ class Director:
             return None
         await self.apply(result.structured, mode, now)
         await self.db.kv_set(LAST_KEY.format(mode=mode), now.isoformat())
+        await views.write_now(self.db, self.memory.path, now)   # the run's focus and what it changed
+        try:
+            log.info("person.md: %s", await views.write_person(self.db, self.gate, self.settings, self.memory.path))
+        except QuotaPaused:
+            log.info("person.md postponed: quota paused")
+        await self.memory.commit_if_changed(f"vyer efter director {mode} {now:%Y-%m-%d %H:%M}", by="director")
         return result.structured
 
     async def apply(self, out: dict, mode: str, now: datetime) -> list[str]:
         changes: list[str] = []
-        self.dir.mkdir(exist_ok=True)
-        await write_now(self.db, self.dir / "now.md", now)   # its own sections as Director left them, the dates fresh
         if lessons := await add_practice(self.db, self.memory.path, "director", out.get("lessons") or [], now):   # a lesson is a practice belief (omgång 13)
             changes += [f"lärdom: {x}" for x in lessons]
         changes += await thoughts.add(self.db, "director", out.get("thoughts"), self.settings.timezone)
@@ -216,7 +219,6 @@ class Director:
                     until=p.get("until"),
                 )
                 changes.append(f"post #P{pid} till {p['to']}")
-        texts.working_memory(self.memory.path, "director", out.get("working_memory"))
         await self.posts.handled(self._seen_posts, f"läst av Director ({mode} {now:%Y-%m-%d})")
         self._seen_posts = []
         await trail.account("\n".join([(out.get("summary") or "").strip(), *(f"- {c}" for c in changes)]))
@@ -278,12 +280,9 @@ class Director:
                 parts.append(f"Canvas: couldn't be read this time ({type(e).__name__}).")
         return "\n\n".join(parts)
 
-    def _person_empty(self) -> bool:
-        p = self.dir / "person.md"
-        if not p.exists():
-            return True
-        text = re.sub(r"<!--.*?-->", "", p.read_text(), flags=re.DOTALL)
-        return not any(line.strip().startswith(("-", "*")) or (line.strip() and not line.startswith("#")) for line in text.splitlines())
+    async def _no_picture(self) -> bool:
+        """No interpretation of the owner yet: a first picture needs the whole history, not the latest messages."""
+        return not await Items(self.db).find("belief", kind=("pattern", "hypothesis"), limit=1)
 
     def _direction(self) -> str:
         return self.memory.read("direction/person.md", "direction/now.md") or "Empty."

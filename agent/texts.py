@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-GENERATED = "(skrivs av koden)"   # a heading with this is written by the code, never by a role
 
 
 @dataclass(frozen=True)
@@ -29,15 +28,9 @@ class Text:
 
 
 TEXTS = (
-    Text("direction/person.md", "director",
-         "The story of the owner: what drives them, patterns, how the picture has changed. Refers to beliefs (#U) "
-         "rather than quoting them.", 5000),
-    Text("direction/now.md", "director",
-         "The situation in Director's own words: what is going on and what chafes. The dates are added by the code.", 3000),
     Text("policy.md", "manager",
          "The reasoning about the owner's attention and the tone, referring to the experiments (#E). The owner's own "
          "wishes about style stay verbatim under their own heading.", 3500),
-    Text("arbetsminne/director.md", "director", "Working memory: focus, open hypotheses, waiting for, tried and learned. Ids only.", 2000),
     Text("arbetsminne/manager.md", "manager", "Working memory: focus, open hypotheses, waiting for, tried and learned. Ids only.", 2000),
     Text("arbetsminne/researcher.md", "researcher", "Working memory: what you are trying to learn about the search now, and what you wait for. Ids only; lessons are `lessons`, the rest you follow.", 1500),
     Text("arbetsminne/assistant.md", "assistant", "Working memory: ongoing threads, what the owner cares about now, how they want it. Ids only.", 2000),
@@ -83,8 +76,6 @@ def edit(memory: Path, role: str, name: str, section: str, text: str | None) -> 
     section = section.strip().lstrip("#").strip()
     if not section:
         raise TextError("give the section's heading")
-    if GENERATED in section:
-        raise TextError("that section is written by the code")
     path = memory / name
     if ".." in Path(name).parts:
         raise TextError("not a path under memory/")
@@ -97,9 +88,8 @@ def edit(memory: Path, role: str, name: str, section: str, text: str | None) -> 
         new = lines[:a] + body + lines[b:]
         done = "replaced" if body else "removed"
     elif body:
-        gen = next((a for h, a, _ in _sections(old) if GENERATED in h), None)   # own sections go before the code's
-        at = gen if gen is not None else len(lines)
-        new = lines[:at] + ([""] if at and lines[at - 1].strip() else []) + body + lines[at:]
+        at = len(lines)
+        new = lines + ([""] if at and lines[at - 1].strip() else []) + body
         done = "added"
     else:
         return f"{name}: no section '{section}', nothing removed"

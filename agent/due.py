@@ -348,12 +348,11 @@ class Calendar:
 
 
 
-NOW_DATES = "## Datum (skrivs av koden)"
+NOW_DATES = "## Datum"
 
 
 async def dates_text(db: Database, now: datetime, days: int = 60) -> str:
-    """Deadlines, steps with dates and bookings ahead, from layer 2: added to now.md by the code, so a rewrite of the
-    file can't lose them (the Google section vanished in a test on 19 Oct)."""
+    """Deadlines, steps with dates and bookings ahead, from the records: a section of now.md (agent/views.py)."""
     until = f"{now + timedelta(days=days):%Y-%m-%d}"
     rows: list[tuple[str, str]] = []
     for a in await Items(db).find("aim", open_only=True, where="json_extract(data, '$.deadline') BETWEEN ? AND ?",
@@ -367,15 +366,6 @@ async def dates_text(db: Database, now: datetime, days: int = 60) -> str:
         rows.append((f"{local:%Y-%m-%d %H:%M}", f"bokning #B{b['id']}: {b['title']}"))
     rows.sort()
     return NOW_DATES + "\n" + ("\n".join(f"- {when}: {what}" for when, what in rows) or "- Inget med datum de närmaste två månaderna.")
-
-
-async def write_now(db: Database, path, now: datetime, text: str | None = None) -> None:
-    """now.md: Director's own words (text, or what is there) and then the dates, always fresh."""
-    own = text if text is not None else (path.read_text() if path.exists() else "# Nu\n")
-    own = own.split(NOW_DATES)[0].rstrip()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(own + "\n\n" + await dates_text(db, now) + "\n")
-
 
 
 def _answer(parent: dict | None) -> str:

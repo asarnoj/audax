@@ -13,26 +13,23 @@ async def db(tmp_path):
 
 
 def test_a_section_is_changed_and_the_rest_of_the_file_stays(tmp_path):
-    now = tmp_path / "direction" / "now.md"
-    now.parent.mkdir()
-    now.write_text("# Nu\n\n## Pågår\nTentavecka.\n\n## Skaver\nGoogle-ansökan.\n\n## Datum (skrivs av koden)\n- 2026-10-23: sista dag #S1\n")
-    out = texts.edit(tmp_path, "director", "direction/now.md", "Pågår", "Tentan klar, flyttar i helgen.")
-    assert "replaced" in out
-    text = now.read_text()
-    assert "Tentan klar" in text and "Tentavecka" not in text and "## Skaver\nGoogle-ansökan." in text   # nothing else lost
-    texts.edit(tmp_path, "director", "direction/now.md", "Nytt", "Ett nytt avsnitt.")
-    assert now.read_text().index("## Nytt") < now.read_text().index("## Datum (skrivs av koden)")   # before the code's own
-    texts.edit(tmp_path, "director", "direction/now.md", "Skaver", "")
-    assert "Skaver" not in now.read_text()
+    policy = tmp_path / "policy.md"
+    policy.write_text("# Policy\n\n## Ton\nKort.\n\n## Rytm\nEtt fynd om dagen.\n")
+    assert "replaced" in texts.edit(tmp_path, "manager", "policy.md", "Ton", "Kort, svaret först.")
+    text = policy.read_text()
+    assert "svaret först" in text and "## Rytm\nEtt fynd om dagen." in text   # nothing else lost
+    texts.edit(tmp_path, "manager", "policy.md", "Nytt", "Ett nytt avsnitt.")
+    assert policy.read_text().rstrip().endswith("## Nytt\nEtt nytt avsnitt.")
+    texts.edit(tmp_path, "manager", "policy.md", "Rytm", "")
+    assert "Rytm" not in policy.read_text()
 
 
-def test_only_the_owner_edits_and_never_what_the_code_writes(tmp_path):
+def test_only_the_owner_edits_and_never_a_view(tmp_path):
     with pytest.raises(texts.TextError, match="manager's"):
         texts.edit(tmp_path, "director", "policy.md", "Läget", "x")
-    with pytest.raises(texts.TextError, match="written by the code"):
-        texts.edit(tmp_path, "director", "direction/now.md", "Datum (skrivs av koden)", "x")
-    with pytest.raises(texts.TextError, match="not one of the texts"):
-        texts.edit(tmp_path, "director", "profile.md", "Vem", "x")   # the profile is a view of the beliefs
+    for view in ("profile.md", "direction/now.md", "direction/person.md", "arbetsminne/director.md"):   # written from the records
+        with pytest.raises(texts.TextError, match="not one of the texts"):
+            texts.edit(tmp_path, "director", view, "Vem", "x")
     with pytest.raises(texts.TextError, match="only grows"):
         texts.edit(tmp_path, "manager", "lardomar.md", "Lärdomar", "x")
     with pytest.raises(texts.TextError):
@@ -56,6 +53,7 @@ async def test_the_office_text_tool(db, tmp_path):
     out = await tools["text"].handler({"file": "direction/person.md", "section": "Vem", "text": "x"})
     assert "Not changed" in out["content"][0]["text"]
     assert "text" not in {t.name for t in office_tools(db, "manager")}   # only with a memory to write in
+    assert "text" not in {t.name for t in office_tools(db, "director", memory=tmp_path)}   # Director's texts are all views
 
 
 async def test_the_old_portfolio_moves_into_the_missions_once(db):
@@ -73,10 +71,10 @@ async def test_the_old_portfolio_moves_into_the_missions_once(db):
 
 
 def test_the_working_memory_in_an_answer_changes_only_its_sections(tmp_path):
-    wm = tmp_path / "arbetsminne" / "director.md"
+    wm = tmp_path / "arbetsminne" / "manager.md"
     wm.parent.mkdir()
     wm.write_text("# Arbetsminne\n\n## Fokus\nTentan.\n\n## Väntar på\nInkubator-besked.\n")
-    texts.working_memory(tmp_path, "director", [{"section": "Fokus", "text": "Google-beslutet (#S1)."}])
+    texts.working_memory(tmp_path, "manager", [{"section": "Fokus", "text": "Google-beslutet (#S1)."}])
     assert wm.read_text() == "# Arbetsminne\n\n## Fokus\nGoogle-beslutet (#S1).\n\n## Väntar på\nInkubator-besked.\n"
-    texts.working_memory(tmp_path, "director", [])
+    texts.working_memory(tmp_path, "manager", [])
     assert "Inkubator-besked" in wm.read_text()

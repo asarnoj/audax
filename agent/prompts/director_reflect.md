@@ -32,10 +32,10 @@ You have web search, `web_read`, and read access to {owner_s} GitHub through `gi
 
 Now: {now}
 
-## Your working memory (from your last run)
+## Your working memory (a view: your last focus, your hypotheses and what you wait for)
 {working_memory}
 
-## Your current picture
+## Your current picture (views of the records)
 {direction}
 
 ## The profile (what {owner} has said, as beliefs)

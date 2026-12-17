@@ -17,10 +17,10 @@ import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from agent import chat, texts, trail
+from agent import chat, texts, trail, views
 from agent.agenda import Agenda
 from agent.beliefs import write_profile
-from agent.due import earlier_runs, write_now
+from agent.due import earlier_runs
 from agent.office_tools import build_office_tools
 from agent.claude_gate import ClaudeGate, ClaudeTask, Priority, QuotaPaused
 from agent.config import Settings
@@ -82,7 +82,7 @@ class AssistantNight:
         since = datetime.fromisoformat(last) if last else now - timedelta(days=1)
         since_sql = since.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%d %H:%M:%S")
         await write_profile(self.db, self.memory.path, self.settings.owner or "ägaren", self.settings.timezone)  # temporary beliefs past their date leave it
-        await write_now(self.db, self.memory.path / "direction" / "now.md", now)   # the dates in now.md, fresh for the night
+        await views.write_now(self.db, self.memory.path, now)   # Director's views, fresh for the night
         from agent import docket
         from agent.due import sweeps
 
