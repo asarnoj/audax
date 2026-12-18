@@ -28,6 +28,8 @@ from agent.items import Items
 TEXTS = {
     "director": ("direction/person.md", "direction/now.md", "arbetsminne/director.md"),
     "manager": ("policy.md", "arbetsminne/manager.md"),
+    "assistant": ("arbetsminne/assistant.md",),
+    "researcher": ("arbetsminne/researcher.md", "research/maps/*.md"),
 }
 # What a new record usually is in each role's texts.
 ABOUT = {
@@ -37,6 +39,17 @@ ABOUT = {
                "memory. A rule for how the office reaches the owner is a `practice` resting on what was seen (the "
                "experiments, #E, and how contacts landed); the owner's own wishes about style are a `preference` with "
                "their words verbatim in the observations. A rule that only restates an experiment's result restates it.",
+    "assistant": "This is the Assistant's working memory: the threads of the conversation, what the owner cares about "
+                 "now, promises and what it learned about how the owner wants things. Ongoing threads, promises and "
+                 "what waits for an answer are usually computed (open items, bookings, unanswered contacts); what the "
+                 "owner said is a belief with source owner and is restated if it exists; a lesson about how to talk with "
+                 "them is a `practice`.",
+    "researcher": "These are Researcher's working memory and its search maps (one per mission: the segments of the "
+                  "space, where they publish, methods, gaps). A fact about a source or a segment (where something is "
+                  "published, that a site needs a login, that a career page fails) is a `fact`; a way to search is a "
+                  "`practice`; a guess about where something can be found is a `hypothesis`. For a claim from a map, "
+                  "the belief's subject is the map's name (the file name without .md), so the map can be written "
+                  "from its beliefs. Watched sources, missions, leads and steps are records: restated or computed.",
 }
 KINDS = ("preference", "fact", "pattern", "value", "hypothesis", "practice")
 WHERE = ("restates", "computed", "new", "supports", "focus", "stale")
@@ -112,7 +125,8 @@ async def propose(role: str, out_dir: Path) -> Path:
     await db.open()
     try:
         memory = settings.workspace / "memory"
-        texts = {name: (memory / name).read_text() if (memory / name).exists() else "" for name in TEXTS[role]}
+        names = [str(p.relative_to(memory)) for pattern in TEXTS[role] for p in sorted(memory.glob(pattern))]
+        texts = {name: (memory / name).read_text() for name in names}
         rows = await db.fetchall(
             "SELECT id, form, kind, status, title, json_extract(data, '$.confidence') AS confidence FROM items "
             "WHERE status NOT IN ('superseded', 'retracted', 'dismissed', 'done', 'cancelled') ORDER BY id")
