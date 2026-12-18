@@ -27,6 +27,16 @@ from agent.items import Items
 
 TEXTS = {
     "director": ("direction/person.md", "direction/now.md", "arbetsminne/director.md"),
+    "manager": ("policy.md", "arbetsminne/manager.md"),
+}
+# What a new record usually is in each role's texts.
+ABOUT = {
+    "director": "These are Director's texts: the story of the owner, the situation and its working memory. Most new "
+                "claims are interpretations of the owner (hypothesis, pattern, value).",
+    "manager": "These are Manager's texts: the policy for the owner's attention, the rhythm and the tone, and its working "
+               "memory. A rule for how the office reaches the owner is a `practice` resting on what was seen (the "
+               "experiments, #E, and how contacts landed); the owner's own wishes about style are a `preference` with "
+               "their words verbatim in the observations. A rule that only restates an experiment's result restates it.",
 }
 KINDS = ("preference", "fact", "pattern", "value", "hypothesis", "practice")
 WHERE = ("restates", "computed", "new", "supports", "focus", "stale")
@@ -108,7 +118,7 @@ async def propose(role: str, out_dir: Path) -> Path:
             "WHERE status NOT IN ('superseded', 'retracted', 'dismissed', 'done', 'cancelled') ORDER BY id")
         rows = [{**dict(r), "letter": FORMS[r["form"]].letter} for r in rows if r["form"] in FORMS]
         now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
-        prompt = (PROMPT.format(now=now) + "\n\n# The records\n" + _records(rows)
+        prompt = (PROMPT.format(now=now) + "\n" + ABOUT[role] + "\n\n# The records\n" + _records(rows)
                   + "".join(f"\n\n# {name}\n{text}" for name, text in texts.items()))
         gate = ClaudeGate(db, settings.workspace)
         result = await gate.run(ClaudeTask(kind="migrate_views", prompt=prompt, priority=Priority.BACKGROUND, model="opus",
