@@ -25,7 +25,6 @@ from agent.items import Items
 from agent.texts import owned_by
 
 REF = re.compile(r"#([A-Z])(\d+)\b")
-STEERS = ("policy.md", "direction/now.md")   # texts whose lines steer what the office does
 SHOWN = 12
 
 
@@ -57,19 +56,6 @@ async def stale(db: Database, memory: Path, role: str) -> list[str]:
             closed = row["status"] in FORMS[row["form"]].closed
             if closed:
                 out.append(f"#{letter}{num} i {name} är {row['status']} sedan {row['updated_at'][:10]}: {row['title'][:80]}")
-    return out[:SHOWN]
-
-
-def unanchored(memory: Path, role: str) -> list[str]:
-    """Lines in the texts that steer (the policy, now.md) and refer to nothing: a rule with no belief behind it."""
-    out = []
-    for name, text in _texts(memory, role):
-        if name not in STEERS:
-            continue
-        for line in text.splitlines():
-            line = line.strip()
-            if line.startswith(("- ", "* ")) and not REF.search(line):
-                out.append(f"{name}: {line[2:][:140]}")
     return out[:SHOWN]
 
 
@@ -128,14 +114,3 @@ async def cite_points(db: Database, memory: Path, role: str) -> int:
             "every line holds.", pairs, cap=3500)
         raised += 1
     return raised
-
-
-async def for_review(db: Database, memory: Path | None, role: str) -> str:
-    if memory is None:
-        return ""
-    parts = []   # what cites the closed or a belief is a point now (cite_points)
-    if loose := unanchored(memory, role):
-        parts.append("Rader som styr utan att vila på något (each rule or filter rests on a belief, #U: about the owner, or a "
-                     "practice of the office, with where it came from and its observations. Make the belief and refer to it, "
-                     "or drop the line if nothing supports it):\n" + "\n".join(f"- {x}" for x in loose))
-    return "\n\n".join(parts)

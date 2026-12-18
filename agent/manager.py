@@ -1,11 +1,11 @@
 """Manager: owner of the experience (docs/MODEL.md, docs/archive/ATTENTION.md §4.6).
 
 Nightly: reviews the conversation like a UX researcher, calibrates pacing, voice and what the situation means for
-the owner's attention (all in policy.md), and tends the shelf. What the agent looks for is Director's job, not
+the owner's attention (as beliefs, experiments and its focus; policy.md is their view, agent/views.py), and tends the shelf. What the agent looks for is Director's job, not
 Manager's.
 
 Python gathers the facts, Claude judges, Python applies the result within fixed bounds:
-- policy.md is written here (the chat can't edit it); the run's own account is kept on the run (agent/trail.py)
+- policy.md is written by the code from Manager's records; the run's own account is kept on the run (agent/trail.py)
 - structural changes to the experience become proposals that the owner approves with a button
 """
 
@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 
-from agent import assumptions, texts, thoughts, trail
+from agent import assumptions, thoughts, trail, views
 from agent.due import answered_since, earlier_runs, review
 from agent.beliefs import add_practice
 from agent.items import Items
@@ -81,7 +81,8 @@ SCHEMA = {
             },
         },
         "understanding": assumptions.UNDERSTANDING,
-        "working_memory": texts.WORKING_MEMORY,
+        "focus": {"type": "string", "description": "Swedish, a few lines with ids: what the owner's situation means for contact "
+                                                   "now (Läget), what you are trying out and what you wait for; it heads the policy"},
         "summary": {"type": "string", "description": "Swedish. What you saw and what you changed, and why: the run's own account"},
         "thoughts": thoughts.SCHEMA,
         "desk_review": {
@@ -95,7 +96,7 @@ SCHEMA = {
             "required": ["sampled", "followed_policy", "notes"],
         },
     },
-    "required": ["working_memory", "desk_review", "summary", "checkin"],
+    "required": ["focus", "desk_review", "summary", "checkin"],
 }
 
 CHECKIN_QUESTION = "Avstämning: hur har mängden meddelanden från mig känts senaste tiden?"
@@ -131,11 +132,11 @@ class Manager:
         since = datetime.fromisoformat(last) if last else now - timedelta(days=1)
         since_sql = since.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%d %H:%M:%S")
 
+        await views.write(self.db, self.memory.path, now)   # the views as current as the records, for this run to read
         prompt = prompt_template("manager").format(
             now=f"{now:%Y-%m-%d %H:%M} ({['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][now.weekday()]})",
             since=f"{since:%Y-%m-%d %H:%M}",
-            working_memory=(self.memory.read(WORKING_MEMORY) or "(empty: this is your first run with a working memory)")
-            + await earlier_runs(self.db, "manager", self.settings.timezone),
+            working_memory=self.memory.read(WORKING_MEMORY) + await earlier_runs(self.db, "manager", self.settings.timezone),
             situation=self.memory.read("direction/now.md") or "(Director has no picture yet)",
             planned=await self.agenda.upcoming(7, content=True) if self.agenda else "(no schedule)",
             desk=await self._desk(since_sql),
@@ -220,7 +221,6 @@ class Manager:
                 + (f": {review['notes']}" if review.get("notes") else "")
             )
         changes += await assumptions.understood(self.db, "manager", out.get("understanding"), self.settings)
-        texts.working_memory(self.memory.path, "manager", out.get("working_memory"))
         await self.posts.handled(self._seen_posts, f"läst av Manager {now:%Y-%m-%d}")
         self._seen_posts = []
 
@@ -239,8 +239,7 @@ class Manager:
         changes += await thoughts.add(self.db, "manager", out.get("thoughts"), self.settings.timezone)
 
         await trail.account("\n".join([(out.get("summary") or "").strip(), *(f"- {c}" for c in changes)]))
-
-
+        await views.write(self.db, self.memory.path, now, "manager")   # the run's focus, and the beliefs it changed
         await self.memory.commit_if_changed(f"manager {now:%Y-%m-%d %H:%M}", by="manager")
         log.info("manager applied: %s", "; ".join(changes) or "inga ändringar")
 

@@ -51,16 +51,25 @@ BASE = {"summary": "", "checkin": False,
         "desk_review": {"sampled": 3, "followed_policy": True, "notes": ""}}
 
 
-async def test_apply_keeps_its_account_on_the_run_and_commits_what_its_text_tool_changed(env, tmp_path):
-    from agent import texts
+async def test_apply_keeps_its_account_on_the_run_and_writes_the_policy_from_its_records(env, tmp_path):
+    import json
+
+    from agent.items import Items
 
     db, memory, _ = env
     await begin(db)
+    u = await Items(db).create("belief", "Vill ha korta meddelanden", "assistant", kind="preference",
+                               source={"type": "owner", "quote": "kort tack"}, data={"area": "communication"})
+    p = await Items(db).create("belief", "Frågor med konkret ämne får svar", "manager", kind="practice", owner="manager",
+                               source={"type": "inferred"}, data={"observations": "2026-10-11: fyra svar"})
+    await db.execute("UPDATE claude_runs SET kind = 'manager', output = ?, finished_at = '2026-10-12 01:00:00'",
+                     (json.dumps({"focus": "Nytt läge: mer feedback."}),))
     m = manager(db, memory, tmp_path)
-    texts.edit(memory.path, "manager", "policy.md", "Läget", "Nytt läge: mer feedback.")   # during the run, a section at a time
     await m.apply({**BASE, "summary": "Justerade tempo."}, NOW)
 
-    assert (memory.path / "policy.md").read_text() == "# Policy\nkallstart\n\n## Läget\nNytt läge: mer feedback.\n"
+    policy = (memory.path / "policy.md").read_text()
+    assert "Nytt läge: mer feedback." in policy and f"#U{u} Vill ha korta" in policy and f"#U{p} Frågor med konkret" in policy
+    assert policy.index(f"#U{u}") < policy.index(f"#U{p}")   # the owner's own words first
     log = await account(db)
     assert log.startswith("Justerade tempo.")
     assert not (memory.path / "journal").exists() and not (memory.path / "changelog.md").exists()

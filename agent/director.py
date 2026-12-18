@@ -114,7 +114,7 @@ class Director:
         since = datetime.fromisoformat(last) if last else now - timedelta(days=7 if mode == "reflect" else 2)
         if mode == "reflect":
             since = min(since, now - timedelta(days=7))
-        await views.write_now(self.db, self.memory.path, now)   # the views as current as the records, for this run to read
+        await views.write(self.db, self.memory.path, now, "director")   # the views as current as the records, for this run to read
         first_picture = await self._no_picture()
         if first_picture:  # a first picture of a person needs the whole history, not just the latest messages
             since = now - timedelta(days=60)
@@ -190,7 +190,7 @@ class Director:
             return None
         await self.apply(result.structured, mode, now)
         await self.db.kv_set(LAST_KEY.format(mode=mode), now.isoformat())
-        await views.write_now(self.db, self.memory.path, now)   # the run's focus and what it changed
+        await views.write(self.db, self.memory.path, now, "director")   # the run's focus and what it changed
         try:
             log.info("person.md: %s", await views.write_person(self.db, self.gate, self.settings, self.memory.path))
         except QuotaPaused:

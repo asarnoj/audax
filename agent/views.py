@@ -1,4 +1,4 @@
-"""Director's texts are views of the records (omgång 19, stage 2; instance/granskning/2026-12-17-omgang-19-ombyggnad.md).
+"""Director's and Manager's texts are views of the records (omgång 19, stage 2; instance/granskning/2026-12-17-omgang-19-ombyggnad.md).
 
 Director used to write three texts of its own beside the records: the story of the owner (direction/person.md), the
 situation (direction/now.md) and its working memory (arbetsminne/director.md). Three quarters of what they said
@@ -11,7 +11,10 @@ step. Now they are written from the records, never by hand, and kept as files on
   from the beliefs and the aims only, every claim with the ids it rests on, and rewritten when a belief changed: the
   log says when (agent/events.py).
 
-What Director concludes is a belief; what it is doing now is the `focus` of its run.
+Manager's policy.md and working memory are computed the same way: the owner's own wishes about contact, the office's
+conclusions about it (beliefs in the contact areas, and Manager's own), its experiments and its focus.
+
+What a role concludes is a belief; what it is doing now is the `focus` of its run.
 """
 
 from __future__ import annotations
@@ -32,7 +35,10 @@ log = logging.getLogger(__name__)
 PERSON = "direction/person.md"
 NOW = "direction/now.md"
 WORKING = "arbetsminne/director.md"
-VIEWS = {"director": (PERSON, NOW, WORKING)}   # a role's texts that are views now: not edited, not swept for drift
+POLICY = "policy.md"
+MANAGER_WORKING = "arbetsminne/manager.md"
+VIEWS = {"director": (PERSON, NOW, WORKING), "manager": (POLICY, MANAGER_WORKING)}   # a role's texts that are views now
+CONTACT = ("communication", "interrupt")   # the areas of the beliefs about how the owner wants contact
 HEADER = "<!-- Vy: skrivs av koden ur posterna och ändras inte här. Det som ska ändras ändras i posten. -->"
 INTERPRETS = ("pattern", "hypothesis")   # Director's interpretations; preferences, facts and values are in profile.md
 PERSON_KEY = "view.person"   # kv: the log position the narrative was written at
@@ -71,10 +77,10 @@ async def interpretations(db: Database, today) -> list[str]:
     return [f"- {ref(b)} {b['title']} ({b['kind']}, {b.get('confidence') or 'medium'}; {weight(b)})" for b in rows]
 
 
-async def waiting(db: Database) -> list[str]:
-    """Questions, experiments and Director's own steps not yet over, by date."""
-    rows = await Items(db).find(("question", "experiment", "step"), open_only=True,
-                                where="(form != 'step' OR owner = 'director') AND review_at IS NOT NULL", order="review_at")
+async def waiting(db: Database, role: str = "director") -> list[str]:
+    """The role's questions, experiments and steps not yet over, by date."""
+    rows = await Items(db).find(("question", "experiment", "step"), open_only=True, owner=role,
+                                where="review_at IS NOT NULL", order="review_at")
     return [f"- {r['review_at'][:10]} {ref(r)} ({r['owner']}): {' '.join(r['title'].split())[:120]}" for r in rows]
 
 
@@ -96,6 +102,39 @@ async def write_now(db: Database, memory: Path, now: datetime) -> None:
         "## Öppna hypoteser\n" + ("\n".join(hyp) or "- Inga."),
         "## Väntar på\n" + ("\n".join(wait) or "- Inget."),
     ]))
+
+
+async def write_policy(db: Database, memory: Path, now: datetime) -> None:
+    """policy.md and Manager's working memory: how the owner wants contact in their own words, what the office has
+    concluded about it, the experiments that test it, and Manager's focus. Read by the chat, the desk and triage."""
+    rows = await current(db, today=now.date())
+    own = [b for b in rows if b.get("area") in CONTACT and (b.get("source") or {}).get("type") == "owner"]
+    ours = [b for b in rows if b not in own and (b.get("area") in CONTACT or b["owner"] == "manager")]
+    experiments = await Items(db).find("experiment", open_only=True, owner="manager", order="review_at")
+    fokus = await focus(db, "manager")
+    hyp = [f"- {ref(b)} {b['title']} ({weight(b)})" for b in ours if b["kind"] == "hypothesis"]
+    _write(memory / POLICY, "\n\n".join([
+        f"# Policy\n{HEADER}",
+        "## Läget (Managers senaste körning)\n" + fokus,
+        "## Hens egna önskemål om kontakt och stil\n" + ("\n".join(f"- {ref(b)} {b['title']}" for b in own) or "- Inga än."),
+        "## Kontorets slutsatser om kontakten\n" + ("\n".join(f"- {ref(b)} {b['title']} ({b['kind']}; {weight(b)})" for b in ours) or "- Inga än."),
+        "## Experiment som pågår\n" + ("\n".join(f"- {ref(e)} {e['title']} ({e['status']}, avstämning {(e.get('review_at') or '-')[:10]})"
+                                               for e in experiments) or "- Inga."),
+    ]))
+    _write(memory / MANAGER_WORKING, "\n\n".join([
+        f"# Manager\n{HEADER}",
+        "## Fokus\n" + fokus,
+        "## Öppna hypoteser\n" + ("\n".join(hyp) or "- Inga."),
+        "## Väntar på\n" + ("\n".join(await waiting(db, "manager")) or "- Inget."),
+    ]))
+
+
+async def write(db: Database, memory: Path, now: datetime, role: str | None = None) -> None:
+    """The computed views of one role, or of every role."""
+    if role in (None, "director"):
+        await write_now(db, memory, now)
+    if role in (None, "manager"):
+        await write_policy(db, memory, now)
 
 
 def _write(path: Path, text: str) -> None:
@@ -180,8 +219,8 @@ def main() -> None:
         await db.open()
         try:
             memory = s.workspace / "memory"
-            await write_now(db, memory, datetime.now(ZoneInfo(s.timezone)))
-            print("now.md och arbetsminnet skrivna")
+            await write(db, memory, datetime.now(ZoneInfo(s.timezone)))
+            print("now.md, policy.md och arbetsminnena skrivna")
             if args.person:
                 print("person.md:", await write_person(db, ClaudeGate(db, s.workspace), s, memory, force=True))
         finally:

@@ -82,7 +82,7 @@ class AssistantNight:
         since = datetime.fromisoformat(last) if last else now - timedelta(days=1)
         since_sql = since.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%d %H:%M:%S")
         await write_profile(self.db, self.memory.path, self.settings.owner or "ägaren", self.settings.timezone)  # temporary beliefs past their date leave it
-        await views.write_now(self.db, self.memory.path, now)   # Director's views, fresh for the night
+        await views.write(self.db, self.memory.path, now)   # the views, fresh for the night
         from agent import docket
         from agent.due import sweeps
 

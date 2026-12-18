@@ -135,10 +135,6 @@ async def review(db: Database, role: str, now: datetime, memory=None) -> str:
 
         if big := oversized(memory, role):
             parts.append("Texter som vuxit förbi sin storlek (tighten: refer by id instead of copying):\n" + "\n".join(f"- {b}" for b in big))
-        from agent.freshness import for_review as freshness
-
-        if fresh := await freshness(db, memory, role):
-            parts.append(fresh)
     from agent import facit
 
     if trial := await facit.for_review(db, role):

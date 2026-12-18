@@ -41,38 +41,33 @@ async def test_the_lessons_become_practice_beliefs_once_and_the_file_is_their_vi
     assert "Läs repot i reflektionen (Director; vilar på 1 observation, 7 nov)" in await practice_text(db)
 
 
-async def test_old_references_and_rules_resting_on_nothing_are_shown(db, tmp_path):
+async def test_a_line_citing_the_closed_or_a_belief_is_a_point(db, tmp_path):
     items = Items(db)
     e = await items.create("experiment", "Prövar buntar", "manager", kind="improve", status="running", owner="manager",
                            review_at="2026-11-09", data={"hypothesis": "h", "intervention": "i", "measure": "m"})
     u = await items.create("belief", "Kan inte Java", "assistant", kind="fact", source={"type": "owner", "quote": "Jag kan inte java"})
     await items.update(e, "manager", status="dropped")
     (tmp_path / "arbetsminne").mkdir()
-    (tmp_path / "arbetsminne" / "manager.md").write_text(f"Trial #E{e} pågår till 9 nov.\n")
-    (tmp_path / "policy.md").write_text(f"# Policy\n- Max ca 3 proaktiva per dag.\n- Inga Javajobb (#U{u}).\n")
-    text = await freshness.for_review(db, tmp_path, "manager")
-    assert "policy.md: Max ca 3 proaktiva per dag." in text and "Inga Javajobb" not in text
+    (tmp_path / "arbetsminne" / "assistant.md").write_text(f"# Arbetsminne\n- Trial #E{e} pågår till 9 nov.\n- Inga Javajobb (#U{u}).\n")
     from agent import docket   # what cites the closed, or a belief, is a point set beside the words it cites (omgång 16)
 
-    assert await freshness.cite_points(db, tmp_path, "manager") == 2
-    points = {p["key"]: p for p in await docket.open_points(db, "manager")}
-    assert f"#E{e} (dropped" in points["cite:arbetsminne/manager.md"]["basis"]
-    policy = points["cite:policy.md"]
-    assert f"#U{u} (current, ägarens egna ord): Kan inte Java" in policy["basis"]
-    assert "[1] - Inga Javajobb" in policy["basis"]   # each citing line numbered
+    assert await freshness.cite_points(db, tmp_path, "assistant") == 1
+    point = {p["key"]: p for p in await docket.open_points(db, "assistant")}["cite:arbetsminne/assistant.md"]
+    assert f"#E{e} (dropped" in point["basis"] and f"#U{u} (current, ägarens egna ord): Kan inte Java" in point["basis"]
+    assert "[2] - Inga Javajobb" in point["basis"]   # each citing line numbered
     with pytest.raises(ValueError, match="change them"):
-        await docket.answer(db, "manager", policy["id"], "kept", "stämmer", off=[1])   # a line named off can't be 'kept'
-    with pytest.raises(ValueError, match="no line 2"):
-        await docket.answer(db, "manager", policy["id"], "kept", "stämmer", off=[2])
-    await docket.answer(db, "manager", policy["id"], "kept", "stämmer", off=[])
-    assert await freshness.cite_points(db, tmp_path, "manager") == 1   # checked: not asked again
+        await docket.answer(db, "assistant", point["id"], "kept", "stämmer", off=[1])   # a line named off can't be 'kept'
+    with pytest.raises(ValueError, match="no line 3"):
+        await docket.answer(db, "assistant", point["id"], "kept", "stämmer", off=[3])
+    await docket.answer(db, "assistant", point["id"], "kept", "stämmer", off=[])
+    assert await freshness.cite_points(db, tmp_path, "assistant") == 0   # checked: not asked again
     await items.update(u, "assistant", status="superseded", note="ersatt")
-    assert await freshness.cite_points(db, tmp_path, "manager") == 2   # what it cites was replaced since: asked again
-    policy = {p["key"]: p for p in await docket.open_points(db, "manager")}["cite:policy.md"]
-    assert "(superseded" in policy["basis"]
-    await docket.answer(db, "manager", policy["id"], "kept", "stämmer ändå", off=[])
-    (tmp_path / "policy.md").write_text(f"# Policy\n- Javajobb går bra (#U{u}).\n")
-    assert await freshness.cite_points(db, tmp_path, "manager") == 2   # the line changed: asked again
+    assert await freshness.cite_points(db, tmp_path, "assistant") == 1   # what it cites was replaced since: asked again
+    point = {p["key"]: p for p in await docket.open_points(db, "assistant")}["cite:arbetsminne/assistant.md"]
+    assert "(superseded" in point["basis"]
+    await docket.answer(db, "assistant", point["id"], "kept", "stämmer ändå", off=[])
+    (tmp_path / "arbetsminne" / "assistant.md").write_text(f"# Arbetsminne\n- Javajobb går bra (#U{u}).\n")
+    assert await freshness.cite_points(db, tmp_path, "assistant") == 1   # the line changed: asked again
 
 
 def test_the_latest_week_is_read_against_the_owners_own_baseline():

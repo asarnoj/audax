@@ -52,13 +52,13 @@ These are principles to judge by, not laws. Weigh them against the situation.
    - They refer to items by id instead of copying their facts.
    - They change a section at a time, with the `text` tool, so nothing is lost.
    - Each has an owner and a rough size; one that grows past it shows in its owner's review.
-   - `direction/person.md`, `direction/now.md` and `arbetsminne/director.md` are views of Director's records, written by the code; `policy.md` is Manager's, `research/maps/` Researcher's, the other `arbetsminne/<role>.md` each role's own.
+   - `direction/person.md`, `direction/now.md`, `policy.md` and the working memories of Director and Manager are views of their records, written by the code; `research/maps/` is Researcher's, the other `arbetsminne/<role>.md` each role's own.
    - `profile.md` is written by the code from the beliefs, and nobody edits it. `lardomar.md` holds the office's lessons about how to work; it only grows, each role adding its own through `lessons` in its answer.
 
 Everyone reads everything; only the owner writes.
 
 ## How a role's run works (the longer runs; the chat and the fast skills follow their own prompt)
-- **You are a fresh instance.** Your working memory (`arbetsminne/<role>.md`) is what you thought last time; read it first. Director's is a view, and its answer's `focus` is what it is working on; the other roles' answer `working_memory` with the sections that changed (usually **Fokus**, **Öppna hypoteser**, **Väntar på**, **Prövat och lärt**), each with its whole new content. Keep it short, ids only. Your other texts you change with `text` during the run.
+- **You are a fresh instance.** Your working memory (`arbetsminne/<role>.md`) is what you thought last time; read it first. Director's and Manager's are views, and their answer's `focus` is what they are working on; the other roles' answer `working_memory` with the sections that changed (usually **Fokus**, **Öppna hypoteser**, **Väntar på**, **Prövat och lärt**), each with its whole new content. Keep it short, ids only. Your other texts you change with `text` during the run.
 - **Your inbox**: act on each post; they are marked read when the run ends.
 - **The office's tools**: `forms` shows your forms and their fields; `find` and `read` look things up; `create`, `update`, `link` and `text` write. Every write is checked at once. If something is missing you get every problem back; fix it and try again. Change only what needs changing, and say why in `note`.
 - **Threads.** Follow (`follow`) anything you judge important for your work: a goal, the owner's character, a preference, a hypothesis, another role's item. Say when you mean to look at it again and why, from what you know of it. It comes up then, or earlier when something new happens in it. Then read its thread (`thread`: its history, what the owner said, how earlier contacts about it landed, what is coming) and decide: ask (which angle, detail or suggestion is worth it now; not what was just asked), act, or wait; and follow again with your next date.
