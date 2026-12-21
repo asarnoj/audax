@@ -295,7 +295,7 @@ class Researcher:
         await self.portfolio.record_run(task.id, queries)
         if result.is_error or not isinstance(result.structured, dict):
             error = result.error or "inget strukturerat svar"
-            await self.db.execute("INSERT INTO research_runs (research_id, error) VALUES (?, ?)", (task.id, error))
+            await self.db.execute("INSERT INTO research_runs (research_id, error, run_id) VALUES (?, ?, ?)", (task.id, error, result.run_id))
             log.warning("research %s failed: %s", task.id, error)
             return 0
 
@@ -318,8 +318,8 @@ class Researcher:
         new_leads = await search_map.record_leads(self.db, task.id, result.structured.get("leads") or [])
         skipped = result.structured.get("skipped") or []
         await self.db.execute(
-            "INSERT INTO research_runs (research_id, findings, returned, skipped) VALUES (?, ?, ?, ?)",
-            (task.id, new, len(findings), json.dumps(skipped, ensure_ascii=False)),
+            "INSERT INTO research_runs (research_id, findings, returned, skipped, run_id) VALUES (?, ?, ?, ?, ?)",
+            (task.id, new, len(findings), json.dumps(skipped, ensure_ascii=False), result.run_id),
         )
         searches = sum(1 for t in result.trace if t["tool"] == "WebSearch")
         log.info(

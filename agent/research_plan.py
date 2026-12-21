@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from agent import direction_ops as ops, views
-from agent import search_map, thoughts, trail
+from agent import estimates, search_map, thoughts, trail
 from agent.claude_gate import ClaudeGate, ClaudeTask, Priority, QuotaPaused
 from agent.config import Settings
 from agent.db import Database
@@ -357,7 +357,8 @@ class ResearchPlanner:
             st = await search_map.mission_stats(self.db, t.id)
             lines.append(f"- {t.id} (every {t.interval_days:g} days): {t.goal[:160]} · 30 d: {st['runs_30d']} runs, "
                          f"{st['findings_30d']} findings · kept in all {st['kept_total']}"
-                         + (f", latest {st['last_kept'][:10]}" if st["last_kept"] else "") + f" · {st['queries']} queries")
+                         + (f", latest {st['last_kept'][:10]}" if st["last_kept"] else "") + f" · {st['queries']} queries"
+                         + " · " + await estimates.per_mission(self.db, t.id))
         return "\n".join(lines) or "No missions yet."
 
     async def _mission(self, mission: str) -> str:

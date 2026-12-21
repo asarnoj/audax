@@ -29,7 +29,6 @@ from agent.items import Items, ref
 log = logging.getLogger(__name__)
 UTC = ZoneInfo("UTC")
 GAP = timedelta(minutes=2)       # messages this close together are one contact (a long one is sent in parts)
-ANSWERED = timedelta(hours=12)   # the owner wrote within this after a contact: it counts as answered
 PROTECTS = {"quiet_hours"}       # binds until the owner says otherwise, whoever set it
 
 

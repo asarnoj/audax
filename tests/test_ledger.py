@@ -32,7 +32,8 @@ async def test_each_contact_carries_its_context_and_how_it_landed(db):
     await msg(db, "out", 299, "proactive", "y" * 100)          # the same contact, sent in two parts
     for c in (c1, c2):
         await db.execute("INSERT INTO message_candidates (message_id, candidate_id) VALUES (?, ?)", (first, c))
-    await msg(db, "in", 280)                                      # answered after 19 minutes
+    reply = await msg(db, "in", 280)                              # answered after 19 minutes
+    await db.execute("INSERT INTO outcomes (contact, at, label, reply) VALUES (?, datetime('now'), 'useful', ?)", (first, reply))
     q = await msg(db, "out", 100, "proactive")
     await db.execute("INSERT INTO message_refs (message_id, ref) VALUES (?, '#Q5')", (q,))
     await db.execute("INSERT INTO feedback (signal, value, created_at) VALUES ('text', 'negative:amount', datetime('now', '-90 minutes'))")
@@ -40,7 +41,7 @@ async def test_each_contact_carries_its_context_and_how_it_landed(db):
     assert [c["kind"] for c in cs] == ["fynd", "fråga"]
     first_c = cs[0]
     assert first_c["length"] == 500 and first_c["items"] == 2 and first_c["answered"] and first_c["minutes"] == 19
-    assert cs[1]["nth"] == 2 and cs[1]["too_much"] and not cs[1]["answered"]
+    assert cs[1]["nth"] == 2 and cs[1]["too_much"] and not cs[1]["answered"] and cs[1]["outcome"] is None   # not graded yet
 
 
 async def test_the_summary_shows_errors_both_ways_and_what_was_never_tried(db):
@@ -49,7 +50,7 @@ async def test_the_summary_shows_errors_both_ways_and_what_was_never_tried(db):
     for _ in range(3):
         await db.execute("INSERT INTO feedback (signal, value) VALUES ('shelf_pull', 'pulled')")
     text = await ledger.summary(db, TZ)
-    assert "Egna kontakter: 2" in text and "(för få)" in text
+    assert "2 egna kontakter" in text and "Utfallen: inga bedömda kontakter" in text
     assert "höll tillbaka men ägaren ville ha det 3 gånger" in text and "skickade men ägaren ville inte 0" in text
     assert "Aldrig prövat" in text and "fler än" in text and "ett meddelande som samlar flera saker" in text
     desk = await ledger.for_desk(db, TZ)

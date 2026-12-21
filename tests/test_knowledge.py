@@ -43,8 +43,8 @@ async def test_the_lessons_become_practice_beliefs_once_and_the_file_is_their_vi
 
 def test_the_latest_week_is_read_against_the_owners_own_baseline():
     now = datetime(2026, 11, 9, 12)
-    old = [{"local": now - timedelta(days=d), "answered": 1} for d in range(10, 20)]
-    new = [{"local": now - timedelta(days=d), "answered": 0} for d in range(0, 3)]
+    old = [{"local": now - timedelta(days=d), "answered": 1, "outcome": "useful"} for d in range(10, 20)]
+    new = [{"local": now - timedelta(days=d), "answered": 0, "outcome": "silent"} for d in range(0, 3)]
     line = ledger.baseline(old + new, 21)
     assert "svar på 0 av 3 (0 %), mot 100 % av 10 dessförinnan" in line
     assert ledger.baseline(new, 21) == ""   # nothing to compare with

@@ -252,6 +252,9 @@ class Dispatcher:
     async def _context(self, pending: list, avail) -> dict:
         now = self.schedule.now()
         gaps = await self.schedule.free_windows(now)
+        from agent import estimates
+
+        graded = await estimates.graded(self.db)
         candidates = []
         for r in pending:
             age = now - datetime.fromisoformat(r["created_at"] + "+00:00").astimezone(now.tzinfo)
@@ -260,6 +263,7 @@ class Dispatcher:
                 f"features: {r['features']}\n"
                 f"waiting: {int(age.total_seconds() // 3600)} h · expires: {r['expires_at'] or '-'} · "
                 f"must know by: {timing.show(r, self.settings.timezone)}\n"
+                f"{await estimates.for_candidate(self.db, r, graded)}\n"
                 f"brief: {r['body']}"
             )
         shelf = await self._shelf()

@@ -162,6 +162,9 @@ async def overview(db: Database, memory_path: Path, mission: str, with_map: bool
         + (f", latest {st['last_kept'][:10]}" if st["last_kept"] else ", none yet")
         + f". Queries in the portfolio: {st['queries']}.",
     ]
+    from agent import estimates
+
+    lines.append(await estimates.per_mission(db, mission))
     cov = await db.fetchone("SELECT * FROM coverage WHERE mission = ? ORDER BY id DESC LIMIT 1", (mission,))
     if cov:
         missing = json.loads(cov["missing"])

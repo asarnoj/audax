@@ -730,6 +730,16 @@ MIGRATIONS: list[str] = [
         SELECT id, item_id, recorded_at AS created_at, by, run_id, status, changes, note FROM item_events
         WHERE op IN ('create', 'update', 'status');
     """,
+    # 37: a search run knows the Claude run it was, so what a mission costs follows to what came of it (omgång 19, steg 3).
+    # Earlier runs are matched by time and by the mission named in the prompt.
+    """
+    ALTER TABLE research_runs ADD COLUMN run_id INTEGER REFERENCES claude_runs(id);
+    UPDATE research_runs SET run_id = (
+        SELECT c.id FROM claude_runs c WHERE c.kind IN ('research', 'research_deep') AND c.finished_at IS NOT NULL
+        AND abs(julianday(c.finished_at) - julianday(research_runs.created_at)) < 0.002
+        AND instr(c.prompt, research_runs.research_id) > 0
+        ORDER BY abs(julianday(c.finished_at) - julianday(research_runs.created_at)) LIMIT 1);
+    """,
 ]
 
 # Tables whose rows carry the id of the run that wrote them (agent/trail.py).
