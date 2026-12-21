@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import random
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from agent.db import Database
 from agent.ledger import KINDS
@@ -113,7 +114,7 @@ async def overall(db: Database, rows: list[dict] | None = None) -> str:
     return f"All own contacts, {DAYS} days: {_line(own)}."
 
 
-async def report(db: Database, days: int = DAYS) -> str:
+async def report(db: Database, tz: str = "UTC", days: int = DAYS) -> str:
     """For Manager, in place of the ledger's counts: how the office's own contacts land, per kind, source, aim, time
     and length, with how sure that is; and whether what the owner ordered got done."""
     rows = await graded(db, days)
@@ -129,8 +130,10 @@ async def report(db: Database, days: int = DAYS) -> str:
         tuple(r["contact"] for r in own))]} if own else {}
 
     def hour(r) -> list[str]:
-        h = (int(times[r["contact"]]["created_at"][11:13]) + 1) % 24 if r["contact"] in times else None   # roughly local
-        return [] if h is None else ["morgon" if h < 10 else "dag" if h < 17 else "kväll"]
+        if r["contact"] not in times:
+            return []
+        h = datetime.fromisoformat(times[r["contact"]]["created_at"][:19]).replace(tzinfo=UTC).astimezone(ZoneInfo(tz)).hour
+        return ["morgon" if h < 10 else "dag" if h < 17 else "kväll"]
 
     def length(r) -> list[str]:
         n = times.get(r["contact"], {}).get("n") or 0

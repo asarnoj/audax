@@ -144,6 +144,12 @@ Det är en utlösare, ingen garanti. Bäst-före (`expires_at`) finns kvar som g
 
 Desken och Manager bedömer utifrån det. Det är underlag och inga mål.
 
+**Utfallen styr** (omgång 19 steg 3, `agent/outcomes.py`, `agent/estimates.py`). Varje egen kontakt bedöms utifrån tre dagar efteråt efter hur den landade: till nytta, oklar, fel, oönskad eller tyst. Bedömningen bygger på vad du skrev om just den och vad du gjorde, och dina svar på ett meddelande och dina reaktioner väger tyngst. Det ersätter det gamla "svar inom tolv timmar", som räknade ett svar för flera kontakter och "jag förstår inte" som lyckat. Ur bedömningarna räknar koden andelen till nytta per sort, källa och mål, med osäkerhet (Beta från ett neutralt läge, så tre kontakter säger lite och visar det). Användningen:
+- Desken ser skattningen bredvid varje fynd och väger den mot vad ett avbrott kostar. Är skattningen bred drar koden ur den, så det som sällan skickats prövas ibland. Det som aldrig skickas kan aldrig visa sig bra.
+- Det du beställt, dina egna datum och dina ord om takt och tystnad ligger utanför skattningen och binder som förut. Beställda kontakter mäts på om saken blev gjord.
+- Manager läser skattningarna där den förr läste liggarens räkningar.
+- Researcher ser vad varje sökuppdrag kostat per kontakt som var till nytta. Ett uppdrag som kostar utan att ge något föreslås gå mer sällan eller avslutas. Det beslutet tas av Researcher eller dig.
+
 **Inställningarna** (`agent/assumptions.py`) är `quiet_hours`, `daily_contacts`, `bundle_times` och `message_length`. Var och en är en uppfattning om dig med källa. Bara det du själv sagt binder. Nattron binder också, eftersom den skyddar din natt, tills du säger något annat. Allt annat är kontorets förståelse, som vägleder desken utan att vara en gräns. Manager flyttar förståelsen när liggaren pekar dit, eller när den vill lära sig något som aldrig prövats, och frågar dig rakt ut när ett svar säger mer. Se `instance/granskning/2026-11-04-omgang-11-kontakten.md`.
 
 ## Kontorets tankar

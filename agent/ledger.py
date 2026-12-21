@@ -137,7 +137,7 @@ async def summary(db: Database, tz: str, days: int = 21) -> str:
     cs = await contacts(db, tz, days)
     e = await errors(db)
     lines = [f"Kontaktliggaren, senaste {days} dagarna: {len(cs)} egna kontakter ({len(cs) / days:.1f}/dag)." if cs
-             else f"Kontaktliggaren: inga egna kontakter. {NO_DATA}", await estimates.report(db)]
+             else f"Kontaktliggaren: inga egna kontakter. {NO_DATA}", await estimates.report(db, tz)]
     if cs and (base := baseline(cs, days)):
         lines.append(base)
     lines.append(f"- Deskens fel, 14 dagar: höll tillbaka men ägaren ville ha det {e['held_back']} gånger (hämtat från hyllan "
