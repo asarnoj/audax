@@ -298,6 +298,12 @@ En kedja som startar när du med störst sannolikhet sover, räknat ur när du b
 
 Tar kvoten slut stannar kedjan och fortsätter där den slutade.
 
+
+**Kön av uppgifter, i skugga** (omgång 19 steg 4, `agent/tasks.py`). En roll ska köras för att något har hänt, inte för att klockan säger det. Den ska läsa det uppgiften behöver, inte allt. Varje natt börjar därför med att koden räknar fram kön:
+- de öppna punkterna;
+- det som hänt sedan varje roll körde senast: ägaren har skrivit, ett mål, steg eller experiment har nått sin översynsdag, en sökning har körts, desken har beslutat, samtalet har fortsatt.
+
+Kön sorteras efter tidigast sista dag och sedan efter värde. Den packas per roll upp till en sammanhangsbudget, och grannar som delas räknas en gång. I skuggan körs inget. Natten sparar vad kön hade kört bredvid vad rollerna faktiskt läste. Se `./deploy/audax queue`.
 ## Körfält och köer
 
 - **Två körfält:** ett för samtalet och leveranserna (det får aldrig vänta på bakgrundsarbete) och ett för allt annat.

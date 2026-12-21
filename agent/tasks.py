@@ -159,21 +159,29 @@ async def plan(db: Database, memory: Path | None = None, tasks: list[Task] | Non
 
 
 async def shadow(db: Database, memory: Path | None = None, now: datetime | None = None) -> dict:
-    """The night's shadow: what the queue would run, beside what the roles read in their last runs."""
+    """The night's shadow, at its start: what the queue would run tonight. `actual` adds what the roles read."""
     now = now or datetime.now(UTC)
     runs = await plan(db, memory)
-    actual = {}
-    for role, kind in RUN_KIND.items():
-        r = await db.fetchone("SELECT length(prompt) AS n, context_tokens, cost_usd, created_at FROM claude_runs WHERE kind = ? "
-                              "AND created_at >= ? ORDER BY id DESC LIMIT 1", (kind, (now - timedelta(hours=20)).strftime("%Y-%m-%d %H:%M:%S")))
-        if r:
-            actual[role] = {"prompt": r["n"], "tokens": r["context_tokens"], "cost": r["cost_usd"]}
-    out = {"at": now.isoformat(timespec="minutes"), "runs": runs, "actual": actual}
+    out = {"at": now.isoformat(timespec="minutes"), "runs": runs, "actual": {}}
     history = await db.kv_get(SHADOW_KEY) or []
     history = [h for h in history if h.get("at", "")[:10] != out["at"][:10]][-20:] + [out]
     await db.kv_set(SHADOW_KEY, history)
     log.info("queue (shadow): %d run(s), %d task(s)", len(runs), sum(len(r["tasks"]) for r in runs))
     return out
+
+
+async def actual(db: Database) -> None:
+    """At the night's end: what the roles read and cost in their runs since the shadow was built."""
+    history = await db.kv_get(SHADOW_KEY) or []
+    if not history:
+        return
+    since = datetime.fromisoformat(history[-1]["at"]).astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    for role, kind in RUN_KIND.items():
+        r = await db.fetchone("SELECT count(*) AS runs, sum(length(prompt)) AS n, sum(context_tokens) AS tokens, sum(cost_usd) AS cost "
+                              "FROM claude_runs WHERE kind = ? AND created_at >= ?", (kind, since))
+        if r["runs"]:
+            history[-1]["actual"][role] = {"prompt": r["n"], "tokens": r["tokens"], "cost": r["cost"]}
+    await db.kv_set(SHADOW_KEY, history)
 
 
 def words(s: dict) -> str:

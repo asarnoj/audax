@@ -432,12 +432,16 @@ async def serve(settings, db: Database) -> None:
     async def log_step() -> bool:   # the rows against their log (agent/events.py, omgång 19 steg 1)
         await events.verify(db)
         await heldback.run(db)   # nothing ordered or dated held back (omgång 19 steg 3)
-        await queue.shadow(db, settings.workspace / "memory")   # what the queue would run (omgång 19 steg 4, shadow)
+        await queue.actual(db)   # what the roles read tonight, beside what the queue would have run (omgång 19 steg 4)
+        return True
+
+    async def queue_step() -> bool:   # what the queue would run tonight, before the roles (agent/tasks.py, omgång 19 steg 4, shadow)
+        await queue.shadow(db, settings.workspace / "memory")
         return True
 
     night = Night(
         settings, db,
-        [("assistant", assistant_step), ("director", director_step), ("researcher", researcher_step), ("manager", manager_step),
+        [("queue", queue_step), ("assistant", assistant_step), ("director", director_step), ("researcher", researcher_step), ("manager", manager_step),
          ("audit", audit_step), ("outcomes", outcomes_step), ("log", log_step)],
         paused=lambda: gate.paused_until(Priority.MANAGER) is not None,
         held_since=lambda t: gate.last_hold >= t,
