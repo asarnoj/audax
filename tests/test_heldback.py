@@ -39,7 +39,7 @@ async def test_what_was_ordered_is_held_back_unless_it_reached_the_owner_another
     await db.execute("INSERT INTO candidates (event_id, kind, title, body, status) VALUES (?, 'news', 'Nyheten', '', 'sent')", (e,))
     waiting = await db.execute("INSERT INTO candidates (kind, title, body, status, created_at) VALUES ('watch_report', 'Ser inte', '', 'pending', datetime('now', '-2 days'))")
     misses = {m["ref"]: m["miss"] for m in await heldback.check(db)}
-    assert f"#F{nudge}" in misses and f"#F{report}" not in misses   # the wanted's own finding reached the owner
+    assert f"#F{nudge}" in misses and f"#F{report}" not in misses   # the wanted's own finding reached the owner, and it waits no more
     assert misses[f"#F{waiting}"].startswith("väntar sedan")
 
 

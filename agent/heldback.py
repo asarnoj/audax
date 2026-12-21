@@ -78,7 +78,7 @@ async def check(db: Database, now: datetime | None = None, days: int = DAYS) -> 
         what = {"nudge": "en knuff", "watch_report": "ett bevakningsbesked"}.get(c["kind"], "något ägaren bad om")
         if c["status"] in ("shelved", "dropped", "expired") and not await _reached(db, c):
             out.append({"ref": f"#F{c['id']}", "what": what, "title": c["title"], "miss": f"aldrig skickad ({c['status']})"})
-        elif c["kind"] == "watch_report" and c["status"] != "sent" and now - _at(c["created_at"]) > REPORT_WITHIN:
+        elif c["kind"] == "watch_report" and c["status"] in ("pending", "scheduled") and now - _at(c["created_at"]) > REPORT_WITHIN:
             out.append({"ref": f"#F{c['id']}", "what": what, "title": c["title"], "miss": f"väntar sedan {c['created_at'][:16]}"})
     for c in await db.fetchall(f"SELECT c.* FROM candidates c WHERE {LET_PASS} AND datetime(c.latest_useful) >= datetime(?)", (since,)):
         if not any(m["ref"] == f"#F{c['id']}" for m in out):
