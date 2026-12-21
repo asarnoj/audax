@@ -20,6 +20,7 @@
 #   ./deploy/audax baseline [friend]          the week's numbers beside the kept weeks (omgång 19)
 #   ./deploy/audax outcomes [days] [friend]  how the office's own contacts landed, judged from the outside (numbers only)
 #   ./deploy/audax held [friend]             what ordered or dated was held back, 21 days (code check)
+#   ./deploy/audax queue [now] [friend]      the task queue in shadow: its last nights, or what it would run now
 #   ./deploy/audax onboarding [host] try the first conversation in the terminal; nothing is kept (host: as a friend on host's machine)
 #   ./deploy/audax sizes [friend]  how large each role's prompt has grown, per week
 #   ./deploy/audax trace <id> [prompt] [friend]  follow one act back to why: R123 run, M123 message, F123 finding, P123 post,
@@ -57,6 +58,10 @@ case "${1:-today}" in
   outcomes)   # agent/outcomes.py: graded each night in shadow (omgång 19)
     home=""; [ -n "${3:-}" ] && home="AUDAX_HOME=~/audax-friends/$3"
     exec ssh "$PI_HOST" "cd $DIR && $home .venv/bin/python -m agent.outcomes ${2:-28}" ;;
+  queue)   # agent/tasks.py: built each night in shadow (omgång 19 steg 4)
+    arg="${2:-}"; f="${3:-}"; [ "$arg" != "now" ] && { f="$arg"; arg=""; }
+    home=""; [ -n "$f" ] && home="AUDAX_HOME=~/audax-friends/$f"
+    exec ssh "$PI_HOST" "cd $DIR && $home .venv/bin/python -m agent.tasks $arg" ;;
   held)   # agent/heldback.py: checked each night (omgång 19 steg 3)
     home=""; [ -n "${2:-}" ] && home="AUDAX_HOME=~/audax-friends/$2"
     exec ssh "$PI_HOST" "cd $DIR && $home .venv/bin/python -m agent.heldback" ;;

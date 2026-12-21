@@ -39,6 +39,7 @@ from agent.research import Researcher, load_research
 from agent.research_plan import ResearchPlanner
 from agent.assistant_night import AssistantNight
 from agent import audit, baseline, events, heldback, outcomes
+from agent import tasks as queue
 from agent.night import Night
 from agent import site
 from agent.config import INSTANCE
@@ -431,6 +432,7 @@ async def serve(settings, db: Database) -> None:
     async def log_step() -> bool:   # the rows against their log (agent/events.py, omgång 19 steg 1)
         await events.verify(db)
         await heldback.run(db)   # nothing ordered or dated held back (omgång 19 steg 3)
+        await queue.shadow(db, settings.workspace / "memory")   # what the queue would run (omgång 19 steg 4, shadow)
         return True
 
     night = Night(
