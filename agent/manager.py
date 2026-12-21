@@ -315,10 +315,11 @@ class Manager:
     async def _measures(self) -> str:
         """How contact lands, counted per contact (agent/ledger.py), the settings and what binds, and the pursuits:
         evidence to judge from, not targets."""
-        from agent import ledger
+        from agent import heldback, ledger
 
         return "\n".join([
             await ledger.summary(self.db, self.settings.timezone),
+            heldback.words(await heldback.check(self.db)),
             "The settings (your understanding unless it binds):\n" + await assumptions.lines(self.db, self.settings),
             await Pursuits(self.db, self.settings.timezone).stats(7),
         ])
