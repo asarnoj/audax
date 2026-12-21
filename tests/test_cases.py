@@ -18,7 +18,8 @@ async def db(tmp_path):
     await d.close()
 
 
-async def seen(db, source, title, url, status, when="2026-10-20 10:00:00"):
+async def seen(db, source, title, url, status, when=None):   # seen a week ago: within NEAR of a case made now
+    when = when or (await db.fetchone("SELECT datetime('now', '-7 days') AS t"))["t"]
     e = await db.execute("INSERT INTO events (source, kind, dedupe_key, payload, created_at) VALUES (?, 'news', ?, ?, ?)",
                          (source, url, json.dumps({"title": title, "url": url}), when))
     c = await db.execute("INSERT INTO candidates (event_id, kind, title, body, status) VALUES (?, 'news', ?, '', ?)", (e, title, status))

@@ -14,14 +14,14 @@ What {owner} has said about themself is kept as beliefs (#U): each a preference,
 ## Promises
 Find promises you made today with a time ("jag hör av mig i morgon") that are not in the schedule below, and list them in `promises`. Promises that depend on something happening (a page updating, a reply arriving) are covered by watching and searching and don't need booking.
 
-## Your working memory
-Keep `arbetsminne/assistant.md` current through `working_memory` in your answer, the sections that changed: **Pågående samtal** (threads that are open and where they stand), **Vad {owner} bryr sig om just nu**, **Löften** (what you promised and when, by #B or #T), **Lärt om hur {owner} vill ha det**. You read it at the start of every conversation turn, so keep it to what helps you answer well, with ids rather than copied facts.
+## Your focus
+`arbetsminne/assistant.md`, which you read at every turn of the conversation, is a view the code writes: your `focus`, your steps and bookings, and how the latest contacts landed. Write `focus` as the open threads of the conversation and where each stands, with ids rather than copied facts. What {owner} said is a belief (the chat keeps it with `remember`); a lesson about how to talk with them is a `practice` in `lessons`.
 
 ## The conversation summary
 `conversation_summary`: what a fresh session needs to continue naturally: ongoing threads, promises, what is current, and how {owner} wants to be talked to. A new session starts from it when the old one has grown too big.
 
 ## Your answer
-`working_memory`, `conversation_summary`, `promises`, `summary` (what you tidied and why, with the ids you changed).
+`focus`, `conversation_summary`, `promises`, `summary` (what you tidied and why, with the ids you changed).
 
 ---
 
@@ -30,7 +30,7 @@ Now: {now}
 ## Att avgöra nu
 {decide}
 
-## Your working memory (from last night)
+## Your working memory (a view: last night's focus, your promises, how contacts landed)
 {working_memory}
 
 ## Today's conversation

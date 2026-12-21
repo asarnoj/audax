@@ -53,14 +53,12 @@ async def answered_since(db: Database, role: str, since: str) -> list[dict]:
 
 async def sweeps(db: Database, role: str, now: datetime, memory=None) -> None:
     """Before a role's run: what has grown, passed or drifted from what it cites becomes points (omgång 16)."""
-    from agent import freshness, points
+    from agent import points
 
     await points.sweep_oversized(db, role)
     await points.sweep_stale(db, role, now.date())
     await points.sweep_planless(db, role, now.date())
     await points.sweep_timing(db, role, now.date())
-    if memory is not None:
-        await freshness.cite_points(db, memory, role)
     if role == "researcher":
         from agent import search_points
 
@@ -130,11 +128,6 @@ async def review(db: Database, role: str, now: datetime, memory=None) -> str:
         parts.append("Order och anvisningar du arbetar under; only these hold, and only until their date (if one stops your work or seems wrong, "
                      "question it with a post to the sender, and do what it doesn't cover):\n"
                      + "\n".join(f"- #P{o['id']} ({o['kind']}) från {o['sender']}, gäller till {o['until'] or '?'}: {o['body'][:300]}" for o in under))
-    if memory is not None:
-        from agent.texts import oversized
-
-        if big := oversized(memory, role):
-            parts.append("Texter som vuxit förbi sin storlek (tighten: refer by id instead of copying):\n" + "\n".join(f"- {b}" for b in big))
     from agent import facit
 
     if trial := await facit.for_review(db, role):

@@ -79,10 +79,34 @@ async def test_a_failed_narrative_leaves_the_old_one(db, tmp_path):
     assert out == "kunde inte skrivas" and (tmp_path / views.PERSON).read_text() == "# Personen\ngammal\n"
 
 
-async def test_a_cite_point_on_a_text_that_became_a_view_is_closed(db, tmp_path):
-    from agent import docket, freshness
+async def test_a_map_is_researchers_beliefs_about_the_mission_and_the_searches_read_its_gaps(db, tmp_path, monkeypatch):
+    from types import SimpleNamespace
 
-    await docket.raise_point(db, "director", "cite:direction/now.md", "cite", "Säger raderna i direction/now.md det de hänvisar till?", "x")
-    await freshness.cite_points(db, tmp_path, "director")
-    row = await db.fetchone("SELECT status FROM docket WHERE key = 'cite:direction/now.md'")
-    assert row["status"] != "open"
+    from agent import research, search_map
+
+    monkeypatch.setattr(research, "load_research", lambda: [SimpleNamespace(id="jobs")])
+    items = Items(db)
+    f = await items.create("belief", "Scaleups publicerar på sina ATS-sidor", "researcher", kind="fact", owner="researcher",
+                           source={"type": "inferred"}, data={"subject": "jobs", "observations": "2026-12-01: Ashby"})
+    g = await items.create("belief", "RISE lägger ut sommarpraktik i jan–mars", "researcher", kind="hypothesis", owner="researcher",
+                           source={"type": "inferred"}, data={"subject": "jobs", "confidence": "low"})
+    await db.execute("INSERT INTO claude_runs (kind, output, finished_at) VALUES ('researcher_plan', ?, '2026-12-17 02:00:00')",
+                     (json.dumps({"focus": "Scaleups först (#N1)"}),))
+    await views.write(db, tmp_path, NOW, "researcher")
+    jobs = (tmp_path / "research" / "maps" / "jobs.md").read_text()
+    assert f"#U{f} Scaleups" in jobs and jobs.index(f"#U{f}") < jobs.index("## Luckor och nästa steg") < jobs.index(f"#U{g}")
+    assert f"#U{g} RISE" in await search_map.gaps(tmp_path, "jobs")   # what the searches aim at
+    wm = (tmp_path / views.RESEARCHER_WORKING).read_text()
+    assert "Scaleups först (#N1)" in wm and f"#U{g}" in wm
+
+
+async def test_the_assistants_working_memory_has_its_focus_promises_and_how_contacts_landed(db, tmp_path):
+    await db.execute("INSERT INTO claude_runs (kind, output, finished_at) VALUES ('assistant_night', ?, '2026-12-17 01:00:00')",
+                     (json.dumps({"working_memory": [{"section": "Pågående samtal", "text": "Impro (#U44)"}]}),))
+    await db.execute("INSERT INTO bookings (due_at, title, body, status, kind, requested_by) VALUES ('2026-12-20T09:00:00+00:00', 'Påminn om stipendiet', 'x', 'planned', 'reminder', 'owner')")
+    await db.execute("INSERT INTO messages (telegram_message_id, direction, origin, text, created_at) VALUES (1, 'out', 'proactive', 'Ett fynd', datetime('now'))")
+    await views.write(db, tmp_path, NOW, "assistant")
+    wm = (tmp_path / views.ASSISTANT_WORKING).read_text()
+    assert "Impro (#U44) (satt 2026-12-17)" in wm   # a night pass from before the field: its threads
+    assert "Påminn om stipendiet" in wm and "\"Ett fynd\" →" in wm
+    assert views.is_view("research/maps/jobs.md") and views.is_view("arbetsminne/assistant.md")

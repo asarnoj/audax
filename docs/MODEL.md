@@ -54,19 +54,16 @@ Inget löper för evigt: steg, experiment och frågor har ett datum då de ses �
 
 **Loggen.** Varje ändring av en form är en händelse i en logg som bara fylls på (`agent/events.py`). Händelsen bär formens fulla läge före och efter, vem som ändrade, vad som ledde dit och när det gällde. Raderna i databasen är en cache av loggen: de kan byggas om för vilken tidpunkt som helst, och natten kontrollerar att de stämmer. Historiken som rollerna läser är en vy av loggen.
 
-**3. Texterna** är tolkningar, resonemang, ton och lärdomar (`agent/texts.py`). Tre principer:
-- **Texten hänvisar, den kopierar inte.** En deadline eller något du sagt står i en form, med ett id, och upprepas inte.
-- **Texten ändras i delar.** En roll ändrar ett avsnitt åt gången, så att inget försvinner i en omskrivning.
-- **Varje text har en ägare och en ungefärlig storlek.** En text som växer förbi sin storlek hamnar i ägarens städpass.
+**3. Vyerna.** Rollerna skriver inga egna texter längre (omgång 19, `agent/views.py`). Det en roll kommer fram till är en uppfattning, och det den arbetar med just nu är fokus i dess körning. Filerna i minnet skrivs av koden ur posterna och ändras aldrig för hand: det som ska ändras ändras i posten.
 
-| Text | Ägare | Vad den är |
+| Vy | Roll | Vad den visar |
 |---|---|---|
-| `direction/person.md` | Director | berättelsen om dig: vad som driver dig, mönster, hur bilden har ändrats |
-| `direction/now.md` | Director | läget med egna ord; datumen läggs till av koden |
-| `policy.md` | Manager | resonemanget om din uppmärksamhet och tonen; dina egna önskemål om stil ordagrant |
-| `research/maps/` | Researcher | hur man söker inom ett område |
-| `arbetsminne/<roll>.md` | varje roll | fokus, öppna hypoteser, väntar på, prövat och lärt |
-| `lardomar.md` | koden | kontorets praxis: skrivs av koden ur uppfattningarna av sorten `practice` (#U), med vad varje sak vilar på |
+| `direction/person.md` | Director | berättelsen om dig, skriven av en modell ur uppfattningarna och målen, varje påstående med id; skrivs om när en uppfattning ändras |
+| `direction/now.md` | Director | Directors fokus, hens tolkningar (mönster och hypoteser), datumen och det som väntar |
+| `policy.md` | Manager | läget, dina egna önskemål om kontakt och stil, kontorets slutsatser om kontakten och experimenten |
+| `research/maps/<uppdrag>.md` | Researcher | fakta om segmenten, arbetssätt och luckorna att pröva: Researchers uppfattningar med uppdraget som ämne |
+| `arbetsminne/<roll>.md` | varje roll | fokus från senaste körningen, öppna hypoteser, det som väntar (Assistant: löften och hur kontakterna landade) |
+| `lardomar.md` | koden | kontorets praxis: uppfattningarna av sorten `practice` (#U), med vad varje sak vilar på |
 
 **Profilen** (`profile.md`) är ingen text någon skriver: koden bygger den ur de uppfattningar som gäller just nu. Det är samma vy som webbsidan visar: det här vet Audax om dig, och varifrån.
 

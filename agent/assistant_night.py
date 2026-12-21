@@ -17,7 +17,7 @@ import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from agent import chat, texts, trail, views
+from agent import chat, trail, views
 from agent.agenda import Agenda
 from agent.beliefs import write_profile
 from agent.due import earlier_runs
@@ -55,10 +55,10 @@ SCHEMA = {
                 "required": ["when", "what"],
             },
         },
-        "working_memory": texts.WORKING_MEMORY,
+        "focus": {"type": "string", "description": "Swedish, a few lines with ids: the open threads of the conversation and where each stands; your next run starts from it"},
         "summary": {"type": "string", "description": "Swedish. What you tidied and why, briefly: the run's own account"},
     },
-    "required": ["working_memory", "conversation_summary", "promises", "summary"],
+    "required": ["focus", "conversation_summary", "promises", "summary"],
 }
 
 
@@ -90,8 +90,7 @@ class AssistantNight:
         context = {
             "decide": await docket.render(self.db, "assistant", now.date()) or "Inget just nu.",
             "now": f"{now:%Y-%m-%d %H:%M}",
-            "working_memory": (self.memory.read(WORKING_MEMORY) or "(empty: this is your first night pass)")
-            + await earlier_runs(self.db, "assistant", self.settings.timezone),
+            "working_memory": self.memory.read(WORKING_MEMORY) + await earlier_runs(self.db, "assistant", self.settings.timezone),
             "conversation": await self._conversation(since_sql),
             "memory": self.memory.read("profile.md"),
             "planned": await self.agenda.upcoming(14) if self.agenda else "(no schedule)",
@@ -123,7 +122,6 @@ class AssistantNight:
 
     async def apply(self, out: dict, now: datetime) -> list[str]:
         changes: list[str] = []
-        texts.working_memory(self.memory.path, "assistant", out.get("working_memory"))
         if self.agenda is not None:
             for p in out.get("promises") or []:
                 at = self.agenda.parse(p.get("when") or "")
@@ -144,6 +142,7 @@ class AssistantNight:
                 await self.db.kv_set(chat.SESSION_KEY, None)  # the next message starts a fresh session from the summary
                 changes.append("chattsessionen startades om med sammanfattning")
         await trail.account("\n".join([(out.get("summary") or "").strip(), *(f"- {c}" for c in changes)]))
+        await views.write(self.db, self.memory.path, now, "assistant")   # the run's focus, and what it booked
         await self.memory.commit_if_changed(f"assistant natt {now:%Y-%m-%d %H:%M}", by="assistant")
         log.info("assistant night pass: %s", "; ".join(changes) or "inga ändringar")
         return changes

@@ -86,8 +86,7 @@ WEEKDAYS = ["mån", "tis", "ons", "tor", "fre", "lör", "sön"]
 MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
 
 # Tools for the chat session; paths are relative to workspace/. The chat reads all of memory and writes none of it:
-# what the owner says becomes beliefs (`remember`), and the Assistant's working memory is tidied in its night pass,
-# a section at a time (agent/texts.py).
+# what the owner says becomes beliefs (`remember`), and the Assistant's working memory is a view (agent/views.py).
 CHAT_TOOLS = [
     "Read(./memory/**)",
     "WebSearch",

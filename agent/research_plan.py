@@ -18,7 +18,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from agent import direction_ops as ops, texts
+from agent import direction_ops as ops, views
 from agent import search_map, thoughts, trail
 from agent.claude_gate import ClaudeGate, ClaudeTask, Priority, QuotaPaused
 from agent.config import Settings
@@ -132,12 +132,12 @@ SCHEMA = {
             },
         },
         "thoughts": thoughts.SCHEMA,
-        "working_memory": texts.WORKING_MEMORY,
+        "focus": {"type": "string", "description": "Swedish, a few lines with ids: what you are trying to learn about the search now and what you wait for; your next run starts from it"},
         "lessons": {"type": "array", "items": {"type": "string"},
                     "description": "Swedish: lessons about how the office works that every role should know; each becomes a practice belief (#U) resting on this run; usually none"},
         "summary": {"type": "string", "description": "Swedish. What you did in this run and why, briefly: the run's own account"},
     },
-    "required": ["steps", "missions", "queries", "senses", "working_memory", "summary"],
+    "required": ["steps", "missions", "queries", "senses", "focus", "summary"],
 }
 
 
@@ -194,11 +194,11 @@ class ResearchPlanner:
         inbox = await self.posts.inbox("researcher")
         self._seen_posts = [p["id"] for p in inbox]
         self._chain_from_owner = any(p["from_owner"] for p in inbox)
+        await views.write(self.db, self.memory.path, now, "researcher")   # the maps and the working memory as current as the records
         context = {
             "now": f"{now:%Y-%m-%d %H:%M} ({['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][now.weekday()]})",
             "trigger": trigger,
-            "working_memory": (self.memory.read(WORKING_MEMORY) or "(empty: this is your first run with a working memory)")
-            + await earlier_runs(self.db, "researcher", self.settings.timezone),
+            "working_memory": self.memory.read(WORKING_MEMORY) + await earlier_runs(self.db, "researcher", self.settings.timezone),
             "notes": Posts.format(inbox),
             "known": await parts.known(self.db, "researcher_plan", tz=self.settings.timezone),
             "goals": await Pursuits(self.db, self.settings.timezone).overview(notes=False, ideas=False),
@@ -294,10 +294,10 @@ class ResearchPlanner:
         changes += await thoughts.add(self.db, "researcher", out.get("thoughts"), self.settings.timezone)
         if lessons := await add_practice(self.db, self.memory.path, "researcher", out.get("lessons") or [], now):   # a lesson is a practice belief (omgång 13)
             changes += [f"lärdom: {x}" for x in lessons]
-        texts.working_memory(self.memory.path, "researcher", out.get("working_memory"))
         await self.posts.handled(self._seen_posts, f"läst av Researcher {now:%Y-%m-%d}")
         self._seen_posts = []
         await trail.account("\n".join([(out.get("summary") or "").strip(), *(f"- {c}" for c in changes)]))
+        await views.write(self.db, self.memory.path, now, "researcher")   # the run's focus, and the maps from what it learned
         await self.memory.commit_if_changed(f"researcher {now:%Y-%m-%d %H:%M}", by="researcher")
         log.info("researcher planned: %s", "; ".join(changes) or "inga ändringar")
         return changes

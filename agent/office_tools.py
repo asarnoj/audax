@@ -288,28 +288,6 @@ def office_tools(db: Database, role: str, turn: TurnContext | None = None, memor
         return _text(text or "[internal] No such item.")
 
     tools = [forms, find, read, create, update, link, find_out, follow, answer, thread]
-    from agent import texts
-
-    if memory is not None and any(t.owner == role for t in texts.owned_by(role)):   # a role whose texts are all views (agent/views.py) has none to edit
-
-        @tool(
-            "text",
-            "Change one section (a '## heading') of a text you own: it replaces that section, or adds it if it isn't "
-            "there; empty text removes it. The rest of the file stays as it is. Refer to items by id instead of copying "
-            "their facts. Your texts:\n" + texts.describe(role),
-            {"type": "object", "properties": {
-                "file": {"type": "string", "description": "path under memory/, e.g. direction/now.md"},
-                "section": {"type": "string", "description": "the heading, without ##"},
-                "text": {"type": "string", "description": "Swedish: the section's new content, without its heading"}},
-             "required": ["file", "section", "text"]},
-        )
-        async def text(args: dict[str, Any]) -> dict[str, Any]:
-            try:
-                return _text("[internal] " + texts.edit(memory, role, args["file"], args["section"], args.get("text")))
-            except texts.TextError as e:
-                return _refused(f"[internal] Not changed: {e}")
-
-        tools.append(text)
     return tools
 
 

@@ -1,4 +1,4 @@
-"""Director's and Manager's texts are views of the records (omgång 19, stage 2; instance/granskning/2026-12-17-omgang-19-ombyggnad.md).
+"""Every role's texts are views of the records (omgång 19, stage 2; instance/granskning/2026-12-17-omgang-19-ombyggnad.md).
 
 Director used to write three texts of its own beside the records: the story of the owner (direction/person.md), the
 situation (direction/now.md) and its working memory (arbetsminne/director.md). Three quarters of what they said
@@ -13,6 +13,10 @@ step. Now they are written from the records, never by hand, and kept as files on
 
 Manager's policy.md and working memory are computed the same way: the owner's own wishes about contact, the office's
 conclusions about it (beliefs in the contact areas, and Manager's own), its experiments and its focus.
+
+The Assistant's working memory is its focus (the open threads), its promises and how its latest contacts landed;
+Researcher's is its focus, hypotheses and what it waits for, and each search map is Researcher's beliefs with the
+mission as subject: facts about the segments, ways of searching, and the guesses to try, which the searches aim at.
 
 What a role concludes is a belief; what it is doing now is the `focus` of its run.
 """
@@ -37,7 +41,14 @@ NOW = "direction/now.md"
 WORKING = "arbetsminne/director.md"
 POLICY = "policy.md"
 MANAGER_WORKING = "arbetsminne/manager.md"
-VIEWS = {"director": (PERSON, NOW, WORKING), "manager": (POLICY, MANAGER_WORKING)}   # a role's texts that are views now
+ASSISTANT_WORKING = "arbetsminne/assistant.md"
+RESEARCHER_WORKING = "arbetsminne/researcher.md"
+MAPS = "research/maps/*.md"
+VIEWS = {"director": (PERSON, NOW, WORKING), "manager": (POLICY, MANAGER_WORKING),
+         "assistant": (ASSISTANT_WORKING,), "researcher": (RESEARCHER_WORKING, MAPS)}   # every role's texts are views now
+FOCUS_OF = {"director": ("director_understand", "director_reflect"), "manager": ("manager",),
+            "assistant": ("assistant_night",), "researcher": ("researcher_plan",)}   # the runs that set a role's focus
+OLD_FOCUS = ("fokus", "pågående samtal")   # where runs before the field kept it, in their working memory
 CONTACT = ("communication", "interrupt")   # the areas of the beliefs about how the owner wants contact
 HEADER = "<!-- Vy: skrivs av koden ur posterna och ändras inte här. Det som ska ändras ändras i posten. -->"
 INTERPRETS = ("pattern", "hypothesis")   # Director's interpretations; preferences, facts and values are in profile.md
@@ -46,15 +57,15 @@ REF = re.compile(r"#U(\d+)\b")
 
 
 def is_view(name: str) -> bool:
-    return any(name in names for names in VIEWS.values())
+    from fnmatch import fnmatch
+
+    return any(fnmatch(name, pattern) for names in VIEWS.values() for pattern in names)
 
 
 async def focus(db: Database, role: str = "director") -> str:
     """What the role is doing now: the focus of its latest run that gave one. Runs from before the focus was its own
     field kept it as a section of the working memory."""
-    from agent.vocab import kinds_of
-
-    kinds = kinds_of(role)
+    kinds = FOCUS_OF[role]
     rows = await db.fetchall(
         f"SELECT output, finished_at FROM claude_runs WHERE kind IN ({','.join('?' * len(kinds))}) AND is_error = 0 "
         "AND output IS NOT NULL ORDER BY id DESC LIMIT 20", tuple(kinds))
@@ -66,7 +77,7 @@ async def focus(db: Database, role: str = "director") -> str:
         if not isinstance(out, dict):
             continue
         text = out.get("focus") or next((s.get("text") for s in out.get("working_memory") or []
-                                         if isinstance(s, dict) and (s.get("section") or "").casefold() == "fokus"), None)
+                                         if isinstance(s, dict) and (s.get("section") or "").casefold() in OLD_FOCUS), None)
         if text and text.strip():
             return f"{text.strip()} (satt {r['finished_at'][:10]})"
     return "Inget fokus satt än."
@@ -129,12 +140,61 @@ async def write_policy(db: Database, memory: Path, now: datetime) -> None:
     ]))
 
 
+async def write_assistant(db: Database, memory: Path, now: datetime) -> None:
+    """The Assistant's working memory, read at every turn of the conversation: its focus (the open threads), what it
+    promised (its steps and the bookings ahead) and how its latest contacts landed."""
+    from agent.threads import outcome
+
+    booked = await db.fetchall("SELECT id, due_at, title FROM bookings WHERE status = 'planned' ORDER BY due_at LIMIT 20")
+    lines = [f"- {datetime.fromisoformat(b['due_at']).astimezone(now.tzinfo):%Y-%m-%d %H:%M} #B{b['id']} {b['title']}" for b in booked]
+    sent = await db.fetchall("SELECT id, created_at, text FROM messages WHERE direction = 'out' AND origin = 'proactive' "
+                             "AND created_at >= datetime('now', '-7 days') ORDER BY id DESC LIMIT 10")
+    landed = [f"- {m['created_at'][:10]} \"{' '.join(m['text'].split())[:80]}\" → {await outcome(db, m['id'])}" for m in sent]
+    _write(memory / ASSISTANT_WORKING, "\n\n".join([
+        f"# Assistant\n{HEADER}",
+        "## Fokus (pågående samtal)\n" + await focus(db, "assistant"),
+        "## Löften och steg\n" + ("\n".join(await waiting(db, "assistant") + lines) or "- Inget."),
+        "## Hur de senaste kontakterna landade\n" + ("\n".join(landed) or "- Inga den senaste veckan."),
+    ]))
+
+
+MAP_PARTS = (("fact", "Segment och var de publicerar"), ("practice", "Arbetssätt"), ("hypothesis", "Luckor och nästa steg"))
+
+
+async def write_researcher(db: Database, memory: Path, now: datetime) -> None:
+    """Researcher's working memory, and a map per mission: its beliefs with the mission as subject, as facts about
+    the segments, ways of searching and the guesses to try (the gaps the searches aim at, agent/search_map.py)."""
+    from agent.research import load_research
+
+    rows = [b for b in await current(db, today=now.date()) if b["owner"] == "researcher"]
+    hyp = [f"- {ref(b)} {b['title']} ({weight(b)})" for b in rows if b["kind"] == "hypothesis"]
+    _write(memory / RESEARCHER_WORKING, "\n\n".join([
+        f"# Researcher\n{HEADER}",
+        "## Fokus\n" + await focus(db, "researcher"),
+        "## Öppna hypoteser\n" + ("\n".join(hyp) or "- Inga."),
+        "## Väntar på\n" + ("\n".join(await waiting(db, "researcher")) or "- Inget."),
+    ]))
+    missions = [t.id for t in load_research()]
+    for mission in dict.fromkeys(missions + [b.get("subject") for b in rows if b.get("subject") in missions or
+                                             (memory / "research" / "maps" / f"{b.get('subject')}.md").exists()]):
+        mine = [b for b in rows if (b.get("subject") or "") == mission]
+        parts = [f"# {mission}\n{HEADER}"]
+        for kind, head in MAP_PARTS:
+            parts.append(f"## {head}\n" + ("\n".join(f"- {ref(b)} {b['title']} ({weight(b)})" for b in mine if b["kind"] == kind)
+                                            or "- Inget än."))
+        _write(memory / "research" / "maps" / f"{mission}.md", "\n\n".join(parts))
+
+
 async def write(db: Database, memory: Path, now: datetime, role: str | None = None) -> None:
     """The computed views of one role, or of every role."""
     if role in (None, "director"):
         await write_now(db, memory, now)
     if role in (None, "manager"):
         await write_policy(db, memory, now)
+    if role in (None, "assistant"):
+        await write_assistant(db, memory, now)
+    if role in (None, "researcher"):
+        await write_researcher(db, memory, now)
 
 
 def _write(path: Path, text: str) -> None:
@@ -220,7 +280,7 @@ def main() -> None:
         try:
             memory = s.workspace / "memory"
             await write(db, memory, datetime.now(ZoneInfo(s.timezone)))
-            print("now.md, policy.md och arbetsminnena skrivna")
+            print("vyerna skrivna: now.md, policy.md, kartorna och arbetsminnena")
             if args.person:
                 print("person.md:", await write_person(db, ClaudeGate(db, s.workspace), s, memory, force=True))
         finally:
