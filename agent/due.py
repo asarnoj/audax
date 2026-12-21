@@ -132,6 +132,10 @@ async def review(db: Database, role: str, now: datetime, memory=None) -> str:
 
     if trial := await facit.for_review(db, role):
         parts.append(trial)
+    from agent import voi
+
+    if ask := await voi.for_review(db, role):
+        parts.append(ask)
     if role == "researcher":   # each weak source and failed test case is a point now (agent/search_points.py)
         from agent.wanted import for_review as wanted_review
 

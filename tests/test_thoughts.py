@@ -24,5 +24,6 @@ async def test_a_thought_joins_the_outbox_and_its_role_sees_how_it_landed(db):
     await db.execute("INSERT INTO message_candidates (message_id, candidate_id) VALUES (?, ?)", (m, c["id"]))
     await db.execute("UPDATE candidates SET status = 'sent' WHERE id = ?", (c["id"],))
     await db.execute("INSERT INTO messages (telegram_message_id, direction, text) VALUES (2, 'in', 'ja gärna')")
+    await db.execute("INSERT INTO outcomes (contact, at, label, why) VALUES (?, datetime('now'), 'useful', 'hen ville söka')", (m,))
     text = await thoughts.outcomes(db, "researcher")
-    assert "Praktiken: sent, besvarad" in text and await thoughts.outcomes(db, "manager") == ""
+    assert "Praktiken: sent, landade useful: hen ville söka" in text and await thoughts.outcomes(db, "manager") == ""

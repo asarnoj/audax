@@ -78,12 +78,12 @@ async def outcomes(db: Database, role: str) -> str:
     rows = await db.fetchall(
         "SELECT c.title, c.status, c.features, (SELECT group_concat(f.signal || ':' || f.value, ', ') FROM feedback f "
         "WHERE f.candidate_id = c.id OR f.message_id IN (SELECT message_id FROM message_candidates WHERE candidate_id = c.id)) AS fb, "
-        "(SELECT 1 FROM message_candidates mc JOIN messages m ON m.id = mc.message_id JOIN messages a ON a.direction = 'in' "
-        " AND a.id > m.id AND a.created_at <= datetime(m.created_at, '+12 hours') WHERE mc.candidate_id = c.id LIMIT 1) AS answered "
+        "(SELECT o.label || coalesce(': ' || o.why, '') FROM message_candidates mc JOIN outcomes o ON o.contact = mc.message_id "
+        " WHERE mc.candidate_id = c.id LIMIT 1) AS landed "   # judged from the outside (agent/outcomes.py)
         "FROM candidates c WHERE c.kind IN ('thought', 'insight', 'search_update', 'manager_note') "
         "AND json_extract(c.features, '$.from') = ? ORDER BY c.id DESC LIMIT ?", (role, SHOWN))
     if not rows:
         return ""
-    lines = [f"- {r['title']}: {r['status']}" + (", besvarad" if r["answered"] else "") + (f", {r['fb']}" if r["fb"] else "")
+    lines = [f"- {r['title']}: {r['status']}" + (f", landade {r['landed'][:160]}" if r["landed"] else "") + (f", {r['fb']}" if r["fb"] else "")
              for r in rows]
-    return "Dina tankar till ägaren och hur de landade (sent, held, saved, dropped; answered or not):\n" + "\n".join(lines)
+    return "Dina tankar till ägaren och hur de landade (sent, held, saved, dropped; how a sent one landed, judged from the outside):\n" + "\n".join(lines)

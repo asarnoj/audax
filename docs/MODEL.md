@@ -150,6 +150,8 @@ Desken och Manager bedömer utifrån det. Det är underlag och inga mål.
 - Manager läser skattningarna där den förr läste liggarens räkningar.
 - Researcher ser vad varje sökuppdrag kostat per kontakt som var till nytta. Ett uppdrag som kostar utan att ge något föreslås gå mer sällan eller avslutas. Det beslutet tas av Researcher eller dig.
 
+**När Audax frågar dig** (`agent/voi.py`) avgörs av informationsvärdet, inte av ett schema. För varje uppfattning som inte är dina egna ord räknar koden ut två saker. Den första är hur säker uppfattningen är: observationerna och de beslut som blev till nytta talar för, och det som hölls tillbaka men som du ville ha, eller som landade fel, talar emot. Den andra är hur många beslut som lutat sig mot den de senaste fyra veckorna. Osäkerheten gånger antalet beslut blir de beslut som skulle gå fel framöver. Det jämförs med vad en fråga kostar dig, alltså den andel av kontorets frågor som inte landat väl. Är värdet större ser uppfattningens ägare den i sin genomgång och ställer frågan till dig med sin gissning, och Assistant frågar när det passar. En uppfattning det redan frågats om tas inte upp igen förrän den ändrats.
+
 **Inställningarna** (`agent/assumptions.py`) är `quiet_hours`, `daily_contacts`, `bundle_times` och `message_length`. Var och en är en uppfattning om dig med källa. Bara det du själv sagt binder. Nattron binder också, eftersom den skyddar din natt, tills du säger något annat. Allt annat är kontorets förståelse, som vägleder desken utan att vara en gräns. Manager flyttar förståelsen när liggaren pekar dit, eller när den vill lära sig något som aldrig prövats, och frågar dig rakt ut när ett svar säger mer. Se `instance/granskning/2026-11-04-omgang-11-kontakten.md`.
 
 ## Kontorets tankar

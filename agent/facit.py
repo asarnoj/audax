@@ -2,7 +2,7 @@
 
 When triage or the desk keeps, drops, holds or sends something leaning on a belief (a rule in the policy, a frame in
 now.md, what the owner said), it names it, and the code follows what came of it: what was held back and then wanted
-after all (fetched from the shelf, asked about), what was sent and answered or met with "too much". A belief whose
+after all (fetched from the shelf, asked about), what was sent and of use (agent/outcomes.py) or met with "too much". A belief whose
 record points against it since it was last looked at comes up in its owner's review: keep it with a reason, change
 it, or let it go. Nothing ends because time passed; it ends when what it rests on no longer holds.
 """
@@ -40,14 +40,16 @@ async def of(db: Database, belief_id: int, since: str | None = None) -> dict:
         (*extra, *extra, belief_id))
     sent = await db.fetchone(
         "SELECT count(DISTINCT c.id) AS n, "
-        "count(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM message_candidates mc JOIN messages m ON m.id = mc.message_id "
-        " JOIN messages a ON a.direction = 'in' AND a.id > m.id AND a.created_at <= datetime(m.created_at, '+12 hours') "
-        " WHERE mc.candidate_id = c.id) THEN c.id END) AS answered, "
+        "count(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM message_candidates mc JOIN outcomes o ON o.contact = mc.message_id "
+        " WHERE mc.candidate_id = c.id AND o.label = 'useful') THEN c.id END) AS answered, "   # of use, by the outside grader
+        "count(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM message_candidates mc JOIN outcomes o ON o.contact = mc.message_id "
+        " WHERE mc.candidate_id = c.id AND o.label IN ('unclear', 'wrong', 'unwanted')) THEN c.id END) AS landed_badly, "
         "count(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM feedback f WHERE (f.candidate_id = c.id OR f.message_id IN "
         f" (SELECT message_id FROM message_candidates WHERE candidate_id = c.id)) AND f.value IN {NEGATIVE} {when}) THEN c.id END) AS unwanted "
         "FROM belief_uses u JOIN candidates c ON c.id = u.candidate_id WHERE u.belief_id = ? AND c.status = 'sent'",
         (*extra, belief_id))
-    return {"held": held["n"], "wanted": held["wanted"], "sent": sent["n"], "answered": sent["answered"], "unwanted": sent["unwanted"]}
+    return {"held": held["n"], "wanted": held["wanted"], "sent": sent["n"], "answered": sent["answered"],
+            "unwanted": max(sent["unwanted"], sent["landed_badly"])}
 
 
 def words(f: dict) -> str:
@@ -57,7 +59,7 @@ def words(f: dict) -> str:
     if f["held"]:
         parts.append(f"höll tillbaka {f['held']}, varav {f['wanted']} hämtades, efterfrågades, befanns fel att släppa eller hölls tills tiden gått")
     if f["sent"]:
-        parts.append(f"skickade {f['sent']}, varav {f['answered']} besvarades och {f['unwanted']} inte var önskade")
+        parts.append(f"skickade {f['sent']}, varav {f['answered']} var till nytta och {f['unwanted']} inte var önskade eller landade fel")
     return "facit: " + "; ".join(parts)
 
 
