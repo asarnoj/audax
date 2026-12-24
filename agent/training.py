@@ -6,7 +6,7 @@ the same ingredients (docs/TRAINING.md):
 1. Load: TRIMP (Banister), minutes weighted by how high the heart rate was between rest and max; this week against
    the four weeks before it.
 2. Effort: how hard a session felt (1-10) times its minutes, for what the pulse misses, above all strength.
-3. Recovery: HRV, resting heart rate and sleep against the owner's own last 28 days, 1-100, 50 = as usual.
+3. Recovery: HRV, resting heart rate and sleep against the owner's own last 28 measured nights, 1-100, 50 = as usual.
 4. Sleep: last night and the week.
 5. Direction: VO2 max and resting heart rate by month.
 
@@ -33,6 +33,8 @@ log = logging.getLogger(__name__)
 SETTINGS = "training.settings"
 SESSION = "session"                     # a log row the owner told; the other kinds are the app's values (APP)
 BASELINE_DAYS, BASELINE_MIN = 28, 7     # nights a recovery is judged against, and the fewest that say anything
+BASELINE_REACH = 60                     # how far back those nights are looked for: a tracker left off leaves gaps, and
+                                        # the few alike nights after one make an ordinary change look like a big one
 LOAD_DAYS = 35                          # this week and the four before it
 WORN = 600                              # minutes of pulse that make a day count as measured
 ACTIVE = 0.4                            # share of the heart rate reserve where load counts outside a recorded session
@@ -75,23 +77,23 @@ def week_against_month(by_day: dict[date, float], measured: set[date], today: da
 
 
 def recovery(day: date, hrv: dict[date, float], rest: dict[date, float], sleep: dict[date, float]) -> dict | None:
-    """1-100 against the owner's own last 28 days. None without that night's HRV or resting heart rate, or a baseline."""
-    span = [day - timedelta(days=i) for i in range(1, BASELINE_DAYS + 1)]
+    """1-100 against the owner's own last 28 measured nights. None without that night's HRV or resting heart rate, or a baseline."""
+    span = [day - timedelta(days=i) for i in range(1, BASELINE_REACH + 1)]   # newest first
     parts: dict[str, tuple[float, float]] = {}   # name -> (weight, how many deviations better than usual)
 
     def against(now: float, values: list[float], floor: float) -> float:
         return max(-2.5, min(2.5, (now - fmean(values)) / max(pstdev(values), floor)))
 
     logs = {d: math.log(v) for d, v in hrv.items() if v > 0}
-    base = [logs[d] for d in span if d in logs]
+    base = [logs[d] for d in span if d in logs][:BASELINE_DAYS]
     if day in logs and len(base) >= BASELINE_MIN:
         parts["HRV"] = (0.45, against(logs[day], base, 0.05))
-    base = [rest[d] for d in span if d in rest]
+    base = [rest[d] for d in span if d in rest][:BASELINE_DAYS]
     if day in rest and len(base) >= BASELINE_MIN:
         parts["resting heart rate"] = (0.25, -against(rest[day], base, 1.0))
     if not parts:
         return None
-    base = [sleep[d] for d in span if d in sleep]
+    base = [sleep[d] for d in span if d in sleep][:BASELINE_DAYS]
     if day in sleep and len(base) >= BASELINE_MIN:
         week = fmean(sleep[d] for d in (day - timedelta(days=i) for i in range(7)) if d in sleep)
         parts["sleep"] = (0.30, 0.6 * against(sleep[day], base, 30) + 0.4 * against(week, base, 30))
@@ -215,7 +217,7 @@ class Training:
         told = [r for r in rows if r["kind"] == SESSION]
         self._pair(told, sessions)
 
-        out = ["Training overview. Measured by the owner's tracker (Google Health) and told by the owner. Recovery and load "
+        out = [f"Training overview, today is {_day(today)}. Measured by the owner's tracker (Google Health) and told by the owner. Recovery and load "
                "are Audax's own estimates, not the app's scores; say so if you give the figure."]
         if missing:
             out.append(f"Could NOT be read right now: {', '.join(missing)}. What rests on them is missing below, not zero.")
@@ -227,11 +229,13 @@ class Training:
         if rec:
             score = max(1, min(100, round(rec["score"] + (offset or 0))))
             why = ", ".join(f"{k} {_words(v)}" for k, v in rec["parts"].items())
-            out.append(f"\nRecovery today: about {score}/100 ({level(score)}); {why}.")
+            # until it is fitted, a figure of ours beside the app's reads as a wrong copy of it: the word is what holds
+            out.append(f"\nRecovery today: {level(score)}; {why}. " + (f"About {score}/100 on the app's scale." if offset is not None else
+                       f"(Ours is {score}/100, not yet fitted to the app's: give the word, not the figure.)"))
         else:
             out.append("\nRecovery today: can't be told (last night isn't synced yet, or fewer than 7 earlier nights).")
         if app_today is not None:
-            out.append(f"The app's own readiness today, told by the owner: {app_today:g}. Use it before ours.")
+            out.append(f"The app's own readiness today, told by the owner: {app_today:g} ({level(app_today)}). This is the one to use and to name, not ours.")
 
         # sleep
         if sleep:
@@ -278,9 +282,10 @@ class Training:
             out.append(f"Effort (how hard it felt × minutes), last 7 days: {week:.0f}; logged since {first}, too short to say what is usual.")
 
         # sessions
-        out.append("\nSessions the tracker recorded, last 14 days (pulse says little about how heavy strength work was):")
+        out.append("\nTheir sessions the last 14 days, from the tracker. These are the training you know of: never say you see none. "
+                   "It has no exercises or weights, and pulse says little about how heavy strength work was; a 'Workout' may be strength: ask what they did.")
         out += [_session_line(s) for s in sessions if s["day"] > today - timedelta(days=14)] or ["- none"]
-        out.append("What the owner logged, newest first:")
+        out.append("What the owner has told about sessions (exercises, weights, how it felt), newest first:")
         out += [_told_line(r) for r in told[:14]] or ["- nothing yet"]
 
         out.append("\n" + await self.places())
@@ -341,7 +346,7 @@ class Training:
         logged = [r for r in told if r["day"] == str(day)]
         if not mine and not logged:
             return f"Nothing recorded or logged on {day}."
-        out = [f"Sessions on {day}, as Google Health recorded them and the owner told:"]
+        out = [f"Sessions on {_day(day)}, as Google Health recorded them and the owner told:"]
         for s in mine:
             out.append(_session_line(s))
             more = [f"{s['kcal']:.0f} kcal" if s["kcal"] else "", f"{s['zone_minutes']} active zone minutes" if s["zone_minutes"] else "",
@@ -458,6 +463,11 @@ def _signs(today: date, breath: dict[date, float], skin: dict[date, float]) -> l
     return out
 
 
+def _day(d: date) -> str:
+    """With its weekday: left to work it out from the date, the model gets it wrong."""
+    return f"{d:%a} {d}"
+
+
 def _hours(minutes: float) -> str:
     return f"{int(round(minutes)) // 60} h {int(round(minutes)) % 60:02d} min"
 
@@ -488,11 +498,11 @@ def _split(p: dict) -> str:
 
 
 def _session_line(s: dict) -> str:
-    return (f"- {s['day']} {s['at']} {s['name']}, {s['minutes']} min" + (f", average pulse {s['pulse']}" if s["pulse"] else "")
+    return (f"- {_day(s['day'])} {s['at']} {s['name']}, {s['minutes']} min" + (f", average pulse {s['pulse']}" if s["pulse"] else "")
             + (f", {s['km']:.1f} km" if s["km"] >= 0.1 else ""))
 
 
 def _told_line(r: dict) -> str:
-    return (f"- [{r['id']}] {r['day']} {r['activity']}" + (f", {r['minutes']} min" if r["minutes"] else "")
+    return (f"- [{r['id']}] {_day(date.fromisoformat(r['day']))} {r['activity']}" + (f", {r['minutes']} min" if r["minutes"] else "")
             + (f", effort {r['effort']:g}/10" if r["effort"] else "") + (f": {r['details']}" if r["details"] else "")
             + (f" · body: {r['body']}" if r["body"] else ""))

@@ -167,6 +167,17 @@ def test_recovery_is_against_the_owners_own_usual():
     assert recovery(today, {today: 60, past[0]: 60}, {}, {}) is None   # too short a history
 
 
+def test_a_gap_in_the_tracker_does_not_make_an_ordinary_change_look_big():
+    today = date(2026, 5, 31)
+    ago = lambda n: today - timedelta(days=n)
+    lately = {ago(n): 61.0 for n in range(1, 11)}                       # ten alike nights, then the tracker lay in a drawer
+    before = {ago(n): 58.0 + n % 9 for n in range(30, 50)}
+    hrv = {ago(n): 60.0 for n in range(0, 11)}
+    alone, wider = (recovery(today, hrv, {**r, today: 64.0}, {})["parts"]["resting heart rate"] for r in (lately, {**lately, **before}))
+    assert alone < -2 and -1.5 < wider < 0
+    assert recovery(today, hrv, {**lately, **{ago(n): 90.0 for n in range(61, 80)}, today: 61.0}, {})["parts"]["resting heart rate"] == 0   # too old to count
+
+
 # --- the view and the tool ---------------------------------------------------------------------------
 
 async def test_the_overview_has_the_five_measures_and_calls_them_estimates(db):
@@ -175,7 +186,7 @@ async def test_the_overview_has_the_five_measures_and_calls_them_estimates(db):
     await t.log_session(y, "styrka", effort=7, details="knäböj 3×8 60 kg", body="öm axel")
     text = await t.overview()
     assert "own estimates" in text and "Could NOT" not in text
-    assert "Recovery today: about" in text and "(low)" in text
+    assert "Recovery today: low;" in text and "give the word, not the figure" in text and f"today is {t.today():%a} {t.today()}" in text
     assert "last night 5 h 00 min" in text
     assert "Load, last 7 days" in text and "of usual" in text
     assert "Effort (how hard it felt × minutes), last 7 days: 350" in text   # 7 × the tracker's 50 minutes
@@ -260,7 +271,7 @@ async def test_history_joins_the_tracker_and_the_log_and_follows_an_exercise(db)
     await t.log_session(y, "styrka", effort=7, details="knäböj 3×8 60 kg")
     await t.log_session(t.today() - timedelta(days=30), "styrka", details="bänkpress 40 kg")
     text = await t.history()
-    assert f"- [t] {y} 18:00 Weights, 50 min" in text and "knäböj" in text and "bänkpress" in text
+    assert f"- [t] {y:%a} {y} 18:00 Weights, 50 min" in text and "knäböj" in text and "bänkpress" in text
     asked = next(c.url.params["filter"] for c in calls if c.url.host == HOST)
     assert f'>= "{t.today() - timedelta(days=90)}"' in asked
     text = await t.history(find="Knäböj")

@@ -16,7 +16,7 @@ Appens egna poäng, readiness och cardio load, finns inte i Googles API (kontrol
 |---|---|
 | **Belastning** | TRIMP: varje minut vägs efter hur hög pulsen är mellan vilopuls och maxpuls. Lugna minuter räknas bara i ett inspelat pass. De senaste sju dagarna jämförs med en vanlig vecka under de fyra före. Dagar utan klocka räknas inte som noll |
 | **Ansträngning** | hur jobbigt passet kändes (1–10) gånger minuterna. Den fångar styrka, som pulsen missar |
-| **Återhämtning** | HRV (45 %), vilopuls (25 %) och sömn (30 %) mot de egna senaste 28 dagarna. 50 är som vanligt. Vikterna är våra, för Google visar inte sina |
+| **Återhämtning** | HRV (45 %), vilopuls (25 %) och sömn (30 %) mot de 28 senaste uppmätta nätterna (högst 60 dagar bakåt, så att luckor i datan inte ger en för smal jämförelse). 50 är som vanligt. Vikterna är våra, för Google visar inte sina |
 | **Sömn** | senaste natten, veckan och de fyra veckorna före |
 | **Riktning** | VO2 max och vilopuls per månad |
 
