@@ -163,6 +163,12 @@ class Training:
                               "equipment = excluded.equipment, updated_at = datetime('now')", (name, equipment))
         return known is not None
 
+    async def places(self) -> str:
+        rows = await self.db.fetchall("SELECT name, equipment, date(updated_at) AS day FROM training_places ORDER BY name")
+        if not rows:
+            return "Where they train: no place saved yet, so what there is to train with is unknown."
+        return "\n".join(["Where they train, and what there is:", *(f"- {p['name']} (as of {p['day']}): {p['equipment']}" for p in rows)])
+
     async def remove_place(self, name: str) -> bool:
         return bool(await self.db.execute_count("DELETE FROM training_places WHERE name = ?", (name.strip(),)))
 
@@ -277,10 +283,7 @@ class Training:
         out.append("What the owner logged, newest first:")
         out += [_told_line(r) for r in told[:14]] or ["- nothing yet"]
 
-        places = await self.db.fetchall("SELECT name, equipment, date(updated_at) AS day FROM training_places ORDER BY name")
-        if places:
-            out.append("\nWhere they train, and what there is:")
-            out += [f"- {p['name']} (as of {p['day']}): {p['equipment']}" for p in places]
+        out.append("\n" + await self.places())
 
         # direction and signs
         if trend := [f"{name}: {_months(v)}" for name, v in (("VO2 max", vo2), ("resting heart rate", rest)) if v]:

@@ -243,7 +243,7 @@ async def test_the_tool_logs_refuses_and_removes(db, monkeypatch):
 
 async def test_a_place_keeps_its_equipment_and_a_correction_replaces_it(db):
     t = Training(db, reader(empty=True)[0])
-    assert "Where they train" not in await t.overview()
+    assert "no place saved yet" in await t.overview()
     assert not await t.place("Parkens utegym", "bänkpress 20 och 40 kg (obekräftat)")
     assert await t.place("parkens utegym", "bänkpress 25 och 45 kg, dips")   # the same place, whatever the case
     text = await t.overview()
@@ -292,6 +292,7 @@ async def test_how_to_plan_comes_with_the_overview_and_not_in_the_chats_instruct
         build_training_tools(Training(db, reader(scope=scope)[0]), TurnContext())
         r = await captured["training"].handler({"action": "overview"})
         text = r["content"][0]["text"]
+        assert "no place saved yet" in text   # said outright, so nobody plans for equipment nobody has listed
         assert bool(r.get("is_error")) == fails and "Never plan through it" in text and "{owner" not in text
     assert "Never plan through it" not in prompt("chat") and "`training` first" in prompt("chat")
 

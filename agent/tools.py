@@ -1117,7 +1117,8 @@ def build_training_tools(training, turn: TurnContext) -> tuple[dict[str, Any], l
         except Exception as e:
             log.warning("training overview failed: %s", type(e).__name__)
             return _refused(f"[internal] The training data couldn't be read right now ({type(e).__name__}). Say so; don't guess at the values. "
-                            "A session can still be planned from what {owner} says.\n\n".replace("{owner}", owner()) + prompt("training"))
+                            "A session can still be planned from what {owner} says.\n\n".replace("{owner}", owner())
+                            + await training.places() + "\n\n" + prompt("training"))
 
     server = create_sdk_mcp_server("health", tools=[training_tool])
     return {"health": server}, ["mcp__health__training"]
