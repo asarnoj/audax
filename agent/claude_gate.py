@@ -178,7 +178,9 @@ async def sdk_runner(task: ClaudeTask, workspace: Path, on_rate_limit: OnRateLim
         elif isinstance(msg, UserMessage) and isinstance(msg.content, list):
             for b in msg.content:
                 if isinstance(b, ToolResultBlock):
-                    transcript.append({"result": _result_text(b.content)[:TRANSCRIPT_PART], "error": bool(b.is_error)})
+                    private = by_id.get(b.tool_use_id, {}).get("tool", "").startswith(NOT_KEPT)
+                    transcript.append({"result": "(health data, not kept)" if private else _result_text(b.content)[:TRANSCRIPT_PART],
+                                       "error": bool(b.is_error)})
                     if b.tool_use_id in by_id and b.is_error:
                         by_id[b.tool_use_id]["error"] = True
         elif isinstance(msg, RateLimitEvent):
@@ -231,6 +233,7 @@ WEEK_STOP = 0.9  # mechanical quota guard: above this share of the weekly window
 
 TOOLS_UP_FRONT = {"assistant_night", "director_understand", "director_reflect", "researcher_plan", "manager", "research", "research_deep"}
 TRANSCRIPT_PART = 3000   # characters kept of each tool call and each tool result in a run's transcript
+NOT_KEPT = ("health__",)  # tools whose results never reach the saved transcript: what the tracker measured (agent/health.py)
 # Frequent, cheap, with nothing to read back. Triage and the desk are kept: what they drop or hold the owner never
 # sees, so their prompts are what a trace of a decision reads (agent/trace.py; 12 Nov: a planned finding couldn't be
 # followed to what the desk was shown). Kept prompts go after 60 days like the others.

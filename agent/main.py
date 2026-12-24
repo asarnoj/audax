@@ -23,6 +23,7 @@ from agent.prompts import prompt, set_owner
 from agent.web import WebReader
 from agent.calendar_write import build_writer
 from agent.canvas import CanvasReader
+from agent.health import HealthReader
 from agent.mail import MailReader
 from agent.windows import GitHubReader, all_windows
 from agent.db import Database
@@ -52,6 +53,7 @@ from agent import routines
 from agent.schedule import Schedule, describe_change, utc_iso
 from agent.sources.calendar import build_sources, load_calendar_configs
 from agent.telegram_bot import TelegramBot
+from agent.training import Training
 
 log = logging.getLogger("agent")
 
@@ -232,6 +234,8 @@ async def serve(settings, db: Database) -> None:
     director.windows = all_windows  # GitHub; the Director adds mail itself, in the daily review only
     director.mail = bot.chat.mail = mail
     director.canvas = bot.chat.canvas = CanvasReader(tz=settings.timezone) if CanvasReader.configured() else None  # read-only
+    if HealthReader.configured():   # health data: the chat alone, when the owner asks (docs/TRAINING.md)
+        bot.chat.training = Training(db, HealthReader(), settings.timezone)
     bot.chat.calendar_writer = build_writer(cal_configs, cal_options, db, settings.timezone)  # its own calendar only
     if os.getenv("GITHUB_USER") or os.getenv("GITHUB_TOKEN"):
         director.github = bot.chat.github = GitHubReader()

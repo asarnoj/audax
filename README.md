@@ -38,7 +38,7 @@ source → rules (code) → triage (Director) → dispatcher (Manager) → sched
 
 The office page, served on the Pi to your tailnet only, shows it all as an illustrated office seen from above, with the raw data under `/data/`. It can only read.
 
-Design docs, in Swedish: [MODEL](docs/MODEL.md) (how the office works) · [OPERATIONS](docs/OPERATIONS.md) (what runs, what it costs, what happens when something fails) · [SENSES](docs/SENSES.md) · [MAIL](docs/MAIL.md) · [KONTORET](docs/KONTORET.md) (the office page) · [BACKUP](docs/BACKUP.md) · older notes in [docs/archive](docs/archive/)
+Design docs, in Swedish: [MODEL](docs/MODEL.md) (how the office works) · [OPERATIONS](docs/OPERATIONS.md) (what runs, what it costs, what happens when something fails) · [SENSES](docs/SENSES.md) · [MAIL](docs/MAIL.md) · [TRAINING](docs/TRAINING.md) · [KONTORET](docs/KONTORET.md) (the office page) · [BACKUP](docs/BACKUP.md) · older notes in [docs/archive](docs/archive/)
 
 ## Engine and instance
 
@@ -59,7 +59,7 @@ Requirements: a Raspberry Pi with 64-bit OS (or any Linux/macOS machine), a Clau
 git clone <this repo> ~/Projekt/audax && cd ~/Projekt/audax
 ./deploy/setup-pi.sh                # uv, Claude Code, dependencies, instance, systemd service
 claude                              # log in once with your Claude subscription, then /exit
-nano .env                           # TELEGRAM_TOKEN (+ calendars, GITHUB_USER/TOKEN, Gmail as needed)
+nano .env                           # TELEGRAM_TOKEN (+ calendars, GITHUB_USER/TOKEN, Gmail, Google Health as needed)
 nano instance/config/settings.yaml  # owner: your name
 uv run python -m agent.smoketest
 sudo systemctl start agent

@@ -24,7 +24,9 @@ from agent.mail import SCOPE, TOKEN_URL
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 
 
-def main(path: str) -> None:
+def consent(path: str, scopes: set[str]) -> tuple[str, str, str]:
+    """The browser round with Google for exactly `scopes`: (client id, client secret, refresh token). Shared with
+    agent/health_auth.py. A token with fewer or more rights than asked for is refused."""
     conf = json.load(open(path))
     conf = conf.get("installed") or conf.get("web") or conf
     client_id, client_secret = conf["client_id"], conf["client_secret"]
@@ -50,7 +52,7 @@ def main(path: str) -> None:
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     redirect = f"http://127.0.0.1:{server.server_port}"
     url = AUTH_URL + "?" + urllib.parse.urlencode({
-        "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": SCOPE,
+        "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": " ".join(sorted(scopes)),
         "access_type": "offline", "prompt": "consent", "state": state,
         "code_challenge": challenge, "code_challenge_method": "S256",
     })
@@ -66,14 +68,19 @@ def main(path: str) -> None:
         "code_verifier": verifier, "grant_type": "authorization_code", "redirect_uri": redirect,
     }).encode()
     token = json.load(urllib.request.urlopen(urllib.request.Request(TOKEN_URL, data=body)))
-    if set(token.get("scope", "").split()) != {SCOPE}:
-        sys.exit(f"Fel behörighet: {token.get('scope')}. Bara {SCOPE} är tillåten.")
+    if set(token.get("scope", "").split()) != scopes:
+        sys.exit(f"Fel behörighet: {token.get('scope')}. Det ska vara exakt: {' '.join(sorted(scopes))}.")
     if "refresh_token" not in token:
         sys.exit("Google gav ingen refresh token. Ta bort appens åtkomst på myaccount.google.com/permissions och kör igen.")
+    return client_id, client_secret, token["refresh_token"]
+
+
+def main(path: str) -> None:
+    client_id, client_secret, refresh_token = consent(path, {SCOPE})
     print("Klart, bara läsbehörighet. Lägg in de här tre raderna i .env på Pi:n:\n")
     print(f"GMAIL_CLIENT_ID={client_id}")
     print(f"GMAIL_CLIENT_SECRET={client_secret}")
-    print(f"GMAIL_REFRESH_TOKEN={token['refresh_token']}")
+    print(f"GMAIL_REFRESH_TOKEN={refresh_token}")
 
 
 if __name__ == "__main__":

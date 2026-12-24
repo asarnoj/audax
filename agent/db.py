@@ -740,6 +740,30 @@ MIGRATIONS: list[str] = [
         AND instr(c.prompt, research_runs.research_id) > 0
         ORDER BY abs(julianday(c.finished_at) - julianday(research_runs.created_at)) LIMIT 1);
     """,
+    # 38: training (agent/training.py): what the owner tells of a session, and what the app's own scores showed, beside
+    # what the engine worked out for the same day (`ours`). What the tracker measured is never stored.
+    """
+    CREATE TABLE training_log (
+        id INTEGER PRIMARY KEY,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        kind TEXT NOT NULL CHECK (kind IN ('session', 'readiness', 'cardio_load')),
+        day TEXT NOT NULL,
+        activity TEXT,
+        effort REAL,
+        minutes INTEGER,
+        details TEXT,
+        body TEXT,
+        value REAL,
+        ours REAL,
+        message_id INTEGER
+    );
+    CREATE INDEX training_log_day ON training_log(day);
+    CREATE TABLE training_places (
+        name TEXT PRIMARY KEY COLLATE NOCASE,
+        equipment TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    """,
 ]
 
 # Tables whose rows carry the id of the run that wrote them (agent/trail.py).

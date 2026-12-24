@@ -12,7 +12,7 @@ from claude_agent_sdk import tool
 
 from agent.db import Database
 from agent.forms import AREAS
-from agent.prompts import personalize
+from agent.prompts import owner, personalize, prompt
 
 log = logging.getLogger(__name__)
 
@@ -1029,6 +1029,98 @@ def build_canvas_tools(reader, turn: TurnContext | None = None) -> tuple[dict[st
 
     server = create_sdk_mcp_server("canvas", tools=[canvas])
     return {"canvas": server}, ["mcp__canvas__canvas"]
+
+
+def build_training_tools(training, turn: TurnContext) -> tuple[dict[str, Any], list[str]]:
+    """The owner's training (agent/training.py), for the chat alone: measured values read-only, what {owner} tells is logged."""
+    from datetime import date
+
+    @tool(
+        "training",
+        "{owner_s} training: recovery, sleep, load against a usual week, sessions, what they logged, and the direction over months. "
+        "action=overview: read it before you plan a session or answer about their training or recovery. "
+        "action=history: what they trained between since and until (90 days when left out), from the tracker and their log; find follows one "
+        "kind of session or exercise. action=session: how the sessions of one day went: pulse through it, zones, splits, their words, and "
+        "the last few of the same kind. "
+        "action=log: a session they say they did, with effort 1-10 (how hard it felt), minutes if said, what they did (exercises, sets, "
+        "reps, weights) and how the body felt, in their words. action=app_value: a figure they read in the Google Health app "
+        "(readiness for a day, or cardio_load for a day that is over), so our estimates can be fitted to it. action=settings: their max "
+        "heart rate, and which version of the load formula fits (male or female), only as they say it. action=remove: a log entry by id. "
+        "action=place: a place where they train and everything there is to use there, with weights in kg and what is uncertain; it "
+        "replaces what was kept, so give the whole list. action=remove_place: by name.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["overview", "history", "session", "log", "app_value", "settings", "remove", "place", "remove_place"]},
+                "day": {"type": "string", "description": "YYYY-MM-DD; today when left out (session, log, app_value)"},
+                "since": {"type": "string", "description": "history: YYYY-MM-DD"},
+                "until": {"type": "string", "description": "history: YYYY-MM-DD"},
+                "find": {"type": "string", "description": "history: a word, e.g. knäböj. The tracker's own names may be in another language"},
+                "activity": {"type": "string", "description": "log: what kind of session, e.g. styrka, löpning"},
+                "effort": {"type": "number", "description": "log: 1-10, only if {owner} gave it"},
+                "minutes": {"type": "integer", "description": "log: only if {owner} said"},
+                "details": {"type": "string", "description": "log: exercises, sets, reps, weights, distance"},
+                "body": {"type": "string", "description": "log: soreness, pain, energy, in {owner_s} words"},
+                "measure": {"type": "string", "enum": ["readiness", "cardio_load"]},
+                "value": {"type": "number", "description": "app_value: the figure"},
+                "max_hr": {"type": "integer"},
+                "sex": {"type": "string", "enum": ["male", "female"]},
+                "id": {"type": "integer", "description": "remove: the entry's id"},
+                "place": {"type": "string", "description": "place, remove_place: its name"},
+                "equipment": {"type": "string", "description": "place: the whole list"},
+            },
+            "required": ["action"],
+        },
+    )
+    async def training_tool(args: dict[str, Any]) -> dict[str, Any]:
+        action = args["action"]
+        try:
+            day = date.fromisoformat(args["day"]) if args.get("day") else training.today()
+            if action == "log":
+                if not args.get("activity"):
+                    return _refused("[internal] Not logged: say what kind of session it was.")
+                n = await training.log_session(day, args["activity"], args.get("effort"), args.get("minutes"), args.get("details") or "",
+                                               args.get("body") or "", turn.message_row_id)
+                return _text(f"[internal] Logged as [{n}] on {day}." + ("" if args.get("effort") else " No effort given: ask how hard it felt, 1-10, if it fits."))
+            if action == "app_value":
+                if args.get("measure") is None or args.get("value") is None:
+                    return _refused("[internal] Not saved: give measure and value.")
+                await training.app_value(day, args["measure"], args["value"], turn.message_row_id)
+                return _text(f"[internal] Saved: the app's {args['measure']} {args['value']:g} on {day}.")
+            if action == "settings":
+                if args.get("max_hr") is None and args.get("sex") is None:
+                    return _refused("[internal] Nothing to save: give max_hr or sex.")
+                return _text(f"[internal] Saved: {await training.configure(args.get('max_hr'), args.get('sex'))}.")
+            if action == "remove":
+                if not args.get("id") or not await training.remove(args["id"]):
+                    return _refused("[internal] No such entry.")
+                return _text("[internal] Removed.")
+            if action == "place":
+                known = await training.place(args.get("place") or "", args.get("equipment") or "")
+                return _text(f"[internal] {'Replaced' if known else 'Saved'}: {args['place']}.")
+            if action == "remove_place":
+                if not await training.remove_place(args.get("place") or ""):
+                    return _refused("[internal] No such place.")
+                return _text("[internal] Removed.")
+        except ValueError as e:
+            return _refused(f"[internal] Not saved: {e}.")
+        try:
+            if action == "history":
+                since, until = (date.fromisoformat(args[k]) if args.get(k) else None for k in ("since", "until"))
+                return _text(await training.history(since, until, args.get("find") or ""))
+            if action == "session":
+                return _text(await training.session(day))
+            # how to plan comes with the data, not in the chat's own instructions: every other message is spared it
+            return _text(await training.overview() + "\n\n" + prompt("training"))
+        except ValueError as e:
+            return _refused(f"[internal] Not read: {e}.")
+        except Exception as e:
+            log.warning("training overview failed: %s", type(e).__name__)
+            return _refused(f"[internal] The training data couldn't be read right now ({type(e).__name__}). Say so; don't guess at the values. "
+                            "A session can still be planned from what {owner} says.\n\n".replace("{owner}", owner()) + prompt("training"))
+
+    server = create_sdk_mcp_server("health", tools=[training_tool])
+    return {"health": server}, ["mcp__health__training"]
 
 
 def build_calendar_tools(writer, tz: str) -> tuple[dict[str, Any], list[str]]:
